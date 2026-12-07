@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" width="920" height="400">
+  <rect width="920" height="400" fill="#ffffff"/>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" fill="#1a1a1a" stroke="#1a1a1a" stroke-width="2">
+    <!-- 小车控制组件（左） -->
+    <g stroke-width="3">
+      <line x1="46" y1="318" x2="452" y2="318"/>
+      <line x1="64" y1="212" x2="64" y2="318"/>
+      <line x1="434" y1="212" x2="434" y2="318"/>
+    </g>
+    <!-- 限位开关 A / B -->
+    <rect x="64" y="256" width="26" height="10" fill="#1a1a1a" stroke="none"/>
+    <rect x="408" y="256" width="26" height="10" fill="#1a1a1a" stroke="none"/>
+    <!-- 小车 -->
+    <rect x="176" y="222" width="150" height="56" fill="#fafafa"/>
+    <circle cx="218" cy="298" r="20" fill="#eeeeee"/>
+    <circle cx="284" cy="298" r="20" fill="#eeeeee"/>
+    <line x1="198" y1="298" x2="238" y2="298" stroke-width="2"/>
+    <line x1="218" y1="278" x2="218" y2="318" stroke-width="2"/>
+    <line x1="264" y1="298" x2="304" y2="298" stroke-width="2"/>
+    <line x1="284" y1="278" x2="284" y2="318" stroke-width="2"/>
+    <!-- 组件标注 -->
+    <text x="30" y="236" stroke="none" font-size="15">限位开关A</text>
+    <text x="378" y="236" stroke="none" font-size="15">限位开关B</text>
+    <text x="196" y="200" stroke="none" font-size="15">小车（可往复运动）</text>
+    <text x="150" y="356" stroke="none" font-size="15">小车控制组件（地面 / 左右墙 / 限位开关）</text>
+
+    <!-- 右侧：能量与信号通道 -->
+    <rect x="556" y="60" width="118" height="44" fill="#fafafa"/>
+    <text x="576" y="88" stroke="none" font-size="14">电源开关 QF</text>
+
+    <rect x="716" y="34" width="118" height="42" fill="#fafafa"/>
+    <text x="736" y="61" stroke="none" font-size="14">KM1（正转）</text>
+    <rect x="716" y="92" width="118" height="42" fill="#fafafa"/>
+    <text x="736" y="119" stroke="none" font-size="14">KM2（反转）</text>
+
+    <circle cx="716" cy="212" r="34" fill="#fafafa"/>
+    <text x="703" y="219" stroke="none" font-size="16">M</text>
+    <text x="668" y="268" stroke="none" font-size="14">三相电动机</text>
+
+    <rect x="826" y="186" width="76" height="52" fill="#fafafa"/>
+    <text x="838" y="218" stroke="none" font-size="14">小车</text>
+
+    <rect x="540" y="296" width="180" height="46" fill="#fafafa"/>
+    <text x="552" y="325" stroke="none" font-size="14">控制回路（线圈/触头）</text>
+
+    <!-- 连线 -->
+    <g fill="none">
+      <polyline points="674,82 716,82"/>
+      <polyline points="674,82 716,55"/>
+      <polyline points="674,82 716,113"/>
+      <polyline points="775,134 775,178"/>
+      <polyline points="750,212 826,212"/>
+    </g>
+    <!-- 信号线（虚线） -->
+    <g fill="none" stroke-dasharray="7 5" stroke-width="2">
+      <polyline points="90,261 90,286 620,286 620,296"/>
+      <polyline points="421,261 421,286 620,286"/>
+    </g>
+    <text x="470" y="284" stroke="none" font-size="13">限位开关触头信号</text>
+  </g>
+</svg>

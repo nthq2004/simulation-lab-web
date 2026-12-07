@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560">
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" fill="#1a1a1a" stroke="#1a1a1a" stroke-width="2">
+
+    <!-- 左右母线 -->
+    <line x1="80" y1="120" x2="80" y2="470"/>
+    <line x1="930" y1="150" x2="930" y2="470"/>
+    <text x="20" y="112" stroke="none" font-size="14">s2（TC 二次侧）</text>
+    <text x="20" y="500" stroke="none" font-size="14">s1（经 FU5）</text>
+
+    <!-- 停止按钮 SB1 -->
+    <rect x="112" y="128" width="80" height="44" fill="#fafafa"/>
+    <text x="122" y="156" stroke="none" font-size="14">SB1 停止</text>
+    <line x1="80" y1="150" x2="112" y2="150"/>
+    <line x1="192" y1="150" x2="240" y2="150"/>
+    <circle cx="240" cy="150" r="3.5" fill="#1a1a1a" stroke="none"/>
+
+    <!-- 公共节点 A：向下引到反转支路 -->
+    <line x1="240" y1="150" x2="240" y2="330"/>
+
+    <!-- ============ 正转支路（y = 150） ============ -->
+    <line x1="240" y1="150" x2="262" y2="150"/>
+    <line x1="262" y1="110" x2="262" y2="196"/>
+    <line x1="452" y1="110" x2="452" y2="196"/>
+
+    <rect x="278" y="88" width="158" height="36" fill="#fafafa"/>
+    <text x="300" y="112" stroke="none" font-size="14">SB2 正转起动</text>
+    <rect x="278" y="132" width="158" height="36" fill="#fafafa"/>
+    <text x="292" y="156" stroke="none" font-size="14">KM1 自锁触头</text>
+    <rect x="278" y="176" width="158" height="36" fill="#fafafa" stroke-dasharray="6 4"/>
+    <text x="288" y="200" stroke="none" font-size="14">SQA 常开触头</text>
+
+    <line x1="262" y1="110" x2="278" y2="110"/>
+    <line x1="436" y1="110" x2="452" y2="110"/>
+    <line x1="262" y1="150" x2="278" y2="150"/>
+    <line x1="436" y1="150" x2="452" y2="150"/>
+    <line x1="262" y1="194" x2="278" y2="194"/>
+    <line x1="436" y1="194" x2="452" y2="194"/>
+
+    <line x1="452" y1="150" x2="474" y2="150"/>
+    <rect x="474" y="128" width="92" height="44" fill="#fafafa"/>
+    <text x="482" y="156" stroke="none" font-size="14">KM2 互锁</text>
+    <line x1="566" y1="150" x2="586" y2="150"/>
+    <rect x="586" y="128" width="92" height="44" fill="#fafafa" stroke-dasharray="6 4"/>
+    <text x="594" y="156" stroke="none" font-size="14">SQB 常闭</text>
+    <line x1="678" y1="150" x2="836" y2="150"/>
+    <rect x="836" y="128" width="94" height="44" fill="#fafafa"/>
+    <text x="852" y="156" stroke="none" font-size="14">KM1 线圈</text>
+    <line x1="930" y1="150" x2="930" y2="150"/>
+
+    <text x="278" y="72" stroke="none" font-size="14" font-weight="bold">正转支路：KM1 吸合 → 电动机正转 → 小车向右</text>
+
+    <!-- ============ 反转支路（y = 330） ============ -->
+    <line x1="240" y1="330" x2="262" y2="330"/>
+    <line x1="262" y1="290" x2="262" y2="376"/>
+    <line x1="452" y1="290" x2="452" y2="376"/>
+
+    <rect x="278" y="268" width="158" height="36" fill="#fafafa"/>
+    <text x="300" y="292" stroke="none" font-size="14">SB3 反转起动</text>
+    <rect x="278" y="312" width="158" height="36" fill="#fafafa"/>
+    <text x="292" y="336" stroke="none" font-size="14">KM2 自锁触头</text>
+    <rect x="278" y="356" width="158" height="36" fill="#fafafa" stroke-dasharray="6 4"/>
+    <text x="288" y="380" stroke="none" font-size="14">SQB 常开触头</text>
+
+    <line x1="262" y1="290" x2="278" y2="290"/>
+    <line x1="436" y1="290" x2="452" y2="290"/>
+    <line x1="262" y1="330" x2="278" y2="330"/>
+    <line x1="436" y1="330" x2="452" y2="330"/>
+    <line x1="262" y1="374" x2="278" y2="374"/>
+    <line x1="436" y1="374" x2="452" y2="374"/>
+
+    <line x1="452" y1="330" x2="474" y2="330"/>
+    <rect x="474" y="308" width="92" height="44" fill="#fafafa"/>
+    <text x="482" y="336" stroke="none" font-size="14">KM1 互锁</text>
+    <line x1="566" y1="330" x2="586" y2="330"/>
+    <rect x="586" y="308" width="92" height="44" fill="#fafafa" stroke-dasharray="6 4"/>
+    <text x="594" y="336" stroke="none" font-size="14">SQA 常闭</text>
+    <line x1="678" y1="330" x2="836" y2="330"/>
+    <rect x="836" y="308" width="94" height="44" fill="#fafafa"/>
+    <text x="852" y="336" stroke="none" font-size="14">KM2 线圈</text>
+
+    <text x="278" y="252" stroke="none" font-size="14" font-weight="bold">反转支路：KM2 吸合 → 电动机反转 → 小车向左</text>
+
+    <!-- 回程：右母线 → FR 常闭 → 左母线 -->
+    <line x1="930" y1="330" x2="930" y2="470"/>
+    <line x1="930" y1="470" x2="700" y2="470"/>
+    <rect x="614" y="448" width="86" height="44" fill="#fafafa"/>
+    <text x="622" y="476" stroke="none" font-size="14">FR 常闭</text>
+    <line x1="614" y1="470" x2="80" y2="470"/>
+
+    <text x="250" y="524" stroke="none" font-size="13">注：虚线框内为行程（限位）开关触头；两只常开触头默认不接线，由学员按流程 2 接入。</text>
+  </g>
+</svg>
