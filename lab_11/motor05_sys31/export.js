@@ -42,6 +42,7 @@ import { PressureWaterTankControl } from './components/PressureWaterTankControl.
 import { PressureWaterTank } from './components/PressureWaterTank.js';
 import { PressSwitchContact } from './components/PressSwitchContact.js';
 import { ManualAutoSwitch } from './components/ManualAutoSwitch.js';
+import { DiagramManualSwitch } from './components/DiagramManualSwitch.js';
 import { DiffTransmitter } from './components/DiffTransmitter.js';
 import { BubbleLevelTransmitter } from './components/BubbleLevelTransmitter.js';
 import { PIDController } from './components/PID.js';
@@ -316,6 +317,7 @@ import { NegativeSeqRelay } from './components/NegativeSeqRelay.js';
 import { DiagramACPower3P } from './components/DiagramACPower3P.js';
 import { DiagramStartButton } from './components/DiagramStartButton.js';
 import { DiagramStopButton } from './components/DiagramStopButton.js';
+import { DiagramNOButton } from './components/DiagramNOButton.js';
 import { DiagramSPDT } from './components/DiagramSPDT.js';
 import { ReversePowerRelay } from './components/ReversePowerRelay.js';
 import { Syncroscope } from './components/Syncroscope.js';
@@ -409,7 +411,7 @@ export {
     LeakDetector, AirBottle, PressRegulator, PressMeter, TeeConnector, StopValve, Pump, 
     Cooler, Engine,WaterBath,RealPT100,RealTC,
     WaterTankSystem, WaterTankTwoPos, WaterTankLevelControl, PressureWaterTankControl,
-    PressureWaterTank, PressSwitchContact, ManualAutoSwitch,
+    PressureWaterTank, PressSwitchContact, ManualAutoSwitch, DiagramManualSwitch,
     DiffTransmitter, BubbleLevelTransmitter,
     PIDController, OvenSystem, ElecValve, DpFlowIndicator, ImpellerFlowIndicator, Rotameter,
     LVDTPressureSensor, TempTransmitter, PressTransmitter, SmartPressTransmitter, Rosemount475,
@@ -445,7 +447,7 @@ export {
     IncandescentLamp,RealIncandescentLamp,RealControlTransformer,Switch,Triac,RealTriac,Inductor,UJT,RealUJT,CurrentTransformer,PictureImage,
     ACVoltmeter,PotentialTransformer,SinglePhaseFuse,NiMHBattery,GeneratorFrequencyMeter,DigitalFrequencyMeter,Wattmeter,ElecMeter,PowerFactor,KwhMeter,
     IC7805,TsCurveDisplay,ThreePhaseContactor,DiscElectromagneticBrake,FeelerGauge,ContactCurveDisplay,ThermalOverloadRelay,ThreePhaseACB,ThreePhaseACB2,MoldedCaseCircuitBreaker,DiagramThreePhaseACB,JSZ3,JSZ3N,
-    FluorescentLamp,Ballast,Starter,DiagramStartButton,DiagramStopButton,DiagramSPDT,
+    FluorescentLamp,Ballast,Starter,DiagramStartButton,DiagramStopButton,DiagramNOButton,DiagramSPDT,
     SingleLeadAcidBattery, SmallLamp, LeadAcidBattery, ChargeBoard, Hydrometer,
     Busbar3P, SyncGenerator3P, MarineHVGenerator, EmergencyGenerator3P, MarineMainsSwitch, VacuumCircuitBreaker, EmergencyMainsSwitch, TieSwitch, MarineElectronicTrip, GeneratorRemotePanel, HvGenRemotePanel, HvGenProtection,
     ShipAutoControl, ThreePhaseLoad, HvThreePhaseLoad, SimpleVCB, SimpleHVGenerator, HvTransformer, HvPowerOneLine, LvPowerOneLine, HvSwitchPanel, LvSwitchPanel, ImportantDistPanel, HvTester, HvGroundMonitor, HvDischargeRod, HvGroundingCable,

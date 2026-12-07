@@ -13,6 +13,8 @@ import { TsCurveDisplay } from '../components/TsCurveDisplay.js';
 import { SinglePhaseFuse } from '../components/SinglePhaseFuse.js';
 import { DiagramStopButton } from '../components/DiagramStopButton.js';
 import { DiagramStartButton } from '../components/DiagramStartButton.js';
+import { DiagramNOButton } from '../components/DiagramNOButton.js';
+import { DiagramManualSwitch } from '../components/DiagramManualSwitch.js';
 import { Switch } from '../components/Switch.js';
 import { ControlTransformer } from '../device/ControlTransformer.js';
 import { MainContact } from '../device/MainContact.js';
@@ -20,6 +22,9 @@ import { ContactorCoil } from '../device/ContactorCoil.js';
 import { AuxNOContact } from '../device/AuxNOContact.js';
 import { ThermalHeatElement } from '../device/ThermalHeatElement.js';
 import { ThermalNCContact } from '../device/ThermalNCContact.js';
+
+// 单页工程：不创建 PageManager（导出空数组以满足 consys.js 的具名导入）
+export const PROJECT_PAGES = [];
 
 export const FAULT_CONFIGS = {
     km1coil_a1_poor: {
@@ -151,6 +156,11 @@ export const componentConfigs = [
     // 两地控制（远端）按钮：SB3 停止 / SB4 起动，不参与自动接线，供后期手动接线使用
     { Class: DiagramStopButton, id: 'sb3', x: 500, y: 720, visible: true, label: 'SB3' },
     { Class: DiagramStartButton, id: 'sb4', x: 700, y: 720, visible: true, label: 'SB4' },
+    // SB3 复合按钮的另一副触点（常开），与常闭按钮 sb3 机械联动：按住 SB3 → 常闭断开、常开闭合
+    { Class: DiagramNOButton, id: 'sb3-no', x: 500, y: 840, visible: true, label: 'SB3', linkTo: 'sb3' },
+
+    // 手动开关（单刀，电路符号）：摆在 SB4 下方，暂不接线，供后续手动接线 / 识图使用
+    { Class: DiagramManualSwitch, id: 'qs', x: 700, y: 840, label: 'QS', isOn: 0, visible: true },
 
     // 控制回路：熔断器 → 控制变压器 → 停止按钮 → 起动按钮 → 线圈 → 熔断器 → 回到变压器
     { Class: SinglePhaseFuse, id: 'fu4', x: 480, y: 150, label: 'FU4', ratedCurrent: 5, rotation: -90, visible: true },

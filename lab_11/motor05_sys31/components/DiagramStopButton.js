@@ -226,6 +226,21 @@ export class DiagramStopButton extends BaseComponent {
         return !!this._manualPressed;
     }
 
+    /**
+     * 由机械联动的另一副触点（如 SB3 的常开触点）驱动：
+     * 等效于「按住 / 松开」本按钮，但不进入自锁（_manualPressed 不变）。
+     */
+    setPressedExternal(v) {
+        const on = !!v;
+        if (this._isPressed === on) return;
+        this._isPressed = on;
+        this._curBladeAng = on ? 22.5 : 5;
+        this._bladeGroup.rotation(this._curBladeAng);
+        this._updatePlunger();
+        this.markDirty();
+        this._refreshIfDirty();
+    }
+
     tick(dt) {}
 
     /** 返回可点击部件中心坐标（供工作流 find/箭头指示定位）：'btn' = 按钮帽中心 */

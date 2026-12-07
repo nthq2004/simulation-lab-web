@@ -16,7 +16,7 @@ import {
     RealTransistor, IGBT, RealIGBT, Mosfet, RealMosfet,
     IncandescentLamp, RealIncandescentLamp, Triac, RealTriac, Inductor, UJT, RealUJT,
     IC7805, ThreePhaseContactor, DiscElectromagneticBrake, FeelerGauge, ThreePhaseACB, MoldedCaseCircuitBreaker, DiagramThreePhaseACB,
-    MarineMainsSwitch, VacuumCircuitBreaker, MarineHVGenerator, MarineElectronicTrip, GeneratorRemotePanel, HvGenRemotePanel, HvGenProtection, DiagramStartButton, DiagramStopButton,
+    MarineMainsSwitch, VacuumCircuitBreaker, MarineHVGenerator, MarineElectronicTrip, GeneratorRemotePanel, HvGenRemotePanel, HvGenProtection, DiagramStartButton, DiagramStopButton, DiagramNOButton,
     EmergencyPanel,
     ShipAutoControl, ThreePhaseLoad, HvThreePhaseLoad, SimpleVCB, SimpleHVGenerator, HvTransformer, HvPowerOneLine, LvPowerOneLine, HvSwitchPanel, LvSwitchPanel, ImportantDistPanel, HvTester, HvGroundMonitor, HvDischargeRod, HvGroundingCable,
     Syncroscope, LampRotationSync, SP4TSwitch,
@@ -48,7 +48,7 @@ import { DistributionBox, ShorePowerMainSwitch, ShorePowerBox, NegativeSeqRelay 
 
 import { MotorControlBox, GroundBusBar, ThreePhaseMotor3D, InductionMotorExploded, T568BCableBench, CableTypesBench, LowVoltageGroundCable, PC, NetworkSwitch, L3Switch, Router, NetServer } from './export.js';
 
-import { componentConfigs, initSlider, applyAllPresets, PROJECT_PAGES } from './project/motor_sys3-6.js';
+import { componentConfigs, initSlider, applyAllPresets, PROJECT_PAGES } from './project/motor_sys3-1.js';
     
 /**
  * ControlSystem - 控制系统仿真引擎
