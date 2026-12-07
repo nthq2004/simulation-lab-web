@@ -401,6 +401,10 @@ export class Ac20ConsolePanel extends Ac600ConsolePanel {
         const readyForStart = !!M.engineReady && !M.running && !M.starting
             && Math.abs(M.rpmCmd) < 0.5 && Math.abs(M.rpm) <= 25;
         const slowTurning = /slow/i.test(stateText) || (M.startKnob === 'SLOW' && !!M._airTurn);
+        // 「起动中」：起动计时阶段 **或** 起动空气正在带转（遥控 / 气缸起动阀带转都算），
+        // 但冲车 / 慢转不算（那两个各亮各自的灯）
+        const startingNow = !!M.starting
+            || (!!M._airTurn && !slowTurning && stateText !== 'Blowing');
         const stopping = (Math.abs(M.rpmCmd) < 0.5 || tripped) && Math.abs(M.rpm) > 25;
 
         g.add(new Konva.Rect({ x: 126, y: 70, width: 1020, height: 430, fill: '#1414a8', listening: false }));
@@ -412,7 +416,7 @@ export class Ac20ConsolePanel extends Ac600ConsolePanel {
                     ['Start Blocked', !!M.startBlocked, 'alarm'],
                     ['Ready for Start', readyForStart, 'ok'],
                     ['Slow Turning', !!slowTurning, 'warn'],
-                    ['Starting', !!M.starting, 'warn'],
+                    ['Starting', !!startingNow, 'warn'],
                     ['Repeated Start', !!M.startFail, 'alarm'],
                     ['Running', !!M.running, 'ok'],
                     ['Crash Astern', !!M.crashAsternOn, 'warn'],
@@ -437,7 +441,7 @@ export class Ac20ConsolePanel extends Ac600ConsolePanel {
                     ['Start air distributor blocked', !!bc.dist, 'alarm'],
                     ['Main start valve blocked', !!bc.msv, 'alarm'],
                     ['Turning gear engaged', !!bc.gear || !M.turningGearOut, 'alarm'],
-                    ['Governor disconnected', !!M.governorDisconnected, 'alarm'],
+                    ['Governor disconnected', !!M.governorDisconnected || !!(M.isFuelLocal && M.isFuelLocal()), 'alarm'],   // 机旁调油（手轮接手油门拉杆）⇒ 调速器断开
                 ],
             },
         ];
@@ -715,7 +719,7 @@ export class Ac20ConsolePanel extends Ac600ConsolePanel {
         const rows = [
             ['Load up', `${up[0][0]} → ${up[1][0]}`, up[0][1]],
             ['Load down', `${dn[0][0]} → ${dn[1][0]}`, dn[0][1]],
-            ['Current rpm', `${rpm.toFixed(1)} rpm`, M.activeLimiter || '—'],
+            ['Current rpm', `${(Number(M.rpm) || 0).toFixed(1)} rpm`, M.activeLimiter || '—'],   // 倒车显示负值
             ['Load program active', (M.activeLimiter === 'Load Up' || M.activeLimiter === 'Load Down') ? 'ACTIVE' : 'INACTIVE', ''],
             ['Fuel index', `${Number(M.fuelIndex || 0).toFixed(1)} %`, ''],
         ];

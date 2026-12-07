@@ -143,6 +143,7 @@ function createModel() {
         load: 50,              // 主机负荷 %（柴油机起动默认 50 %，可由控制盒旋钮调节 0~110）
         engineSw: true,        // 柴油机起停开关位置（默认运行位）
         engineOn: true,        // 柴油机实际运转（开关在运行位且起动联锁允许）
+        hostStop: false,       // 主机遥控侧自动停车 / 应急停车 ⇒ 柴油机停转
         seaTemp: 28,           // 海水温度 ℃
         heatherOn: false,      // 缸套水加热器（蒸汽）投入
         steamPress: 0,         // 加热器蒸汽压力 bar（图 g 191.5）
@@ -217,8 +218,14 @@ export class CoolingWaterSolver {
         m.clock += dts;
         const acc = this.cfg.accel || 1;
 
+        // ── 0a'. 主机遥控侧自动停车 / 应急停车 ⇒ 本系统柴油机随之停车（复位后按开关 + PS 联锁恢复）──
+        const hostM = this.sys && this.sys.ac600;
+        m.hostStop = !!(hostM && (hostM.shutDown || hostM.emStopped));
+
         // ── 0a. 柴油机起停与起动联锁：开关在运行位但 PS 断开时不起动，压力建立后自动起动 ──
-        if (!m.engineSw) {
+        if (m.hostStop) {
+            if (m.engineOn) m.engineOn = false;
+        } else if (!m.engineSw) {
             if (m.engineOn) { m.engineOn = false; }
         } else if (!m.engineOn && !m.tripped && m.psUp) {
             m.engineOn = true;

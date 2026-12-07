@@ -366,7 +366,7 @@ export class KChiefConsole extends BaseComponent {
             { c: 1, r: 0, title: '主机 Main Engine', btns: ['主机概览 Main engine overview', '增压器 Turbocharger', '主轴承 Bearings'], parts: ['mimic-me'] },
             { c: 2, r: 0, title: '发电机组 GE System', btns: ['1# 发电机组 NO.1 GE', '2# 发电机组 NO.2 GE', '3# 发电机组 NO.3 GE'], parts: ['gen-1', 'gen-2', 'gen-3'] },
             { c: 3, r: 0, title: '燃油系统 Fuel Oil System', btns: ['主机燃油 ME FO', '机组燃油 GE FO', '燃油驳运与加装 FO transfer'] },
-            { c: 4, r: 0, title: '滑油系统 Lub. Oil System', btns: ['主机滑油与气缸油 ME LO', '滑油驳运与加装 LO transfer', '滑油分油机 LO Purifying'], parts: ['page-10'] },
+            { c: 4, r: 0, title: '滑油系统 Lub. Oil System', btns: ['主机滑油与气缸油 ME LO', '滑油驳运与加装 LO transfer', '滑油分油机 LO Purifying'], parts: ['page-11'] },
             { c: 0, r: 1, title: '冷却水系统 Cooling Water', btns: ['海水冷却系统', '高温淡水冷却', '低温淡水冷却'] },
             { c: 1, r: 1, title: '泵组 Pumps', btns: ['服务泵计数器 Service pumps counters'] },
             { c: 2, r: 1, title: '电站管理 PMS', btns: ['电力管理系统 Power management'] },

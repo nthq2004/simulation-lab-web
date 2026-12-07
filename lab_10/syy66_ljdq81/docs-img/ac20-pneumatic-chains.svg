@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 620" width="1560" height="620" font-family="Microsoft YaHei, Arial, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2b3a45"/>
+    </marker>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/>
+    </marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1e7e34"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1560" height="620" fill="#ffffff"/>
+  <text x="20" y="34" font-size="22" font-weight="bold" fill="#12303f">AC 20 气动操纵系统：三条执行链路（停油 / 换向 / 起动）</text>
+
+  <!-- 左列：操纵地点 -->
+  <rect x="20" y="60" width="250" height="240" rx="10" fill="#eef4fa" stroke="#9db6c9" stroke-width="1.6"/>
+  <text x="34" y="88" font-size="16" font-weight="bold" fill="#12303f">操纵地点（谁的命令有效）</text>
+  <text x="34" y="118" font-size="14" fill="#22333c">驾控台 / 集控台 / 机旁</text>
+  <text x="34" y="146" font-size="14" fill="#22333c">100 号阀：机旁 ⇄ 遥控</text>
+  <text x="34" y="174" font-size="14" fill="#22333c">80 号阀：集控 ⇄ 驾控</text>
+  <text x="34" y="206" font-size="13" fill="#546e7a">100 在「机旁」⇒ 控制权落机旁，</text>
+  <text x="34" y="228" font-size="13" fill="#546e7a">集控/驾控车钟只显示不生效；</text>
+  <text x="34" y="250" font-size="13" fill="#546e7a">80 决定 84/86/88/90 的气源归属。</text>
+  <text x="34" y="280" font-size="13" fill="#1e5b8a">控制空气 0.7 MPa｜起动空气 3.0 MPa</text>
+
+  <!-- 左列下：机旁操纵台 -->
+  <rect x="20" y="320" width="250" height="270" rx="10" fill="#f5f6f7" stroke="#b6c2cb" stroke-width="1.6"/>
+  <text x="34" y="348" font-size="16" font-weight="bold" fill="#12303f">机旁操纵台</text>
+  <text x="34" y="376" font-size="13.5" fill="#22333c">101 起动阀（按住 / 松手给油）</text>
+  <text x="34" y="400" font-size="13.5" fill="#22333c">102 停车阀（自锁，101 复位）</text>
+  <text x="34" y="424" font-size="13.5" fill="#22333c">105 换向阀（正车 / 停止 / 倒车）</text>
+  <text x="34" y="448" font-size="13.5" fill="#22333c">B 调油手轮（0~100 %）</text>
+  <text x="34" y="472" font-size="13.5" fill="#22333c">A 锁紧手柄 / 锁定臂 / P 压紧</text>
+  <text x="34" y="502" font-size="12.5" fill="#546e7a">A 松开 + 锁定臂「应急」+ P 压紧</text>
+  <text x="34" y="522" font-size="12.5" fill="#546e7a">⇒ 油门拉杆接手轮 B（否则接执行器）</text>
+  <text x="34" y="552" font-size="12.5" fill="#1e5b8a">起动：101 按住断油带转，松手给油发火</text>
+
+  <!-- 中间：三条链路 -->
+  <g>
+    <!-- 停油 -->
+    <rect x="300" y="60" width="600" height="150" rx="10" fill="#fdecea" stroke="#e6a6a0" stroke-width="1.6"/>
+    <text x="316" y="88" font-size="16" font-weight="bold" fill="#a5281c">① 停油链路（气动卸油）</text>
+    <text x="316" y="116" font-size="14" fill="#22333c">64 停车阀上位 ／ 84 停车电磁阀得电 ／ 127 安保停车电磁阀得电</text>
+    <text x="316" y="140" font-size="14" fill="#22333c">↓ 85（或门） → 38 → 23 → 128（或门）</text>
+    <text x="316" y="164" font-size="14" fill="#22333c">↓ 泵顶泄油阀控制口有气 ⇒ 柱塞腔接回油</text>
+    <text x="316" y="190" font-size="14" font-weight="bold" fill="#a5281c">结果：供油被旁通，油门刻度再大，实际喷油量 = 0</text>
+
+    <!-- 换向 -->
+    <rect x="300" y="228" width="600" height="170" rx="10" fill="#eef7ee" stroke="#a9cfa9" stroke-width="1.6"/>
+    <text x="316" y="256" font-size="16" font-weight="bold" fill="#1e7e34">② 换向链路（燃油泵换向凸轮）</text>
+    <text x="316" y="284" font-size="14" fill="#22333c">换向车钟 正车/倒车 → 87 / 89（需车钟入口有气：64 上位）</text>
+    <text x="316" y="308" font-size="14" fill="#22333c">↓ 29 / 30（双座止回阀，上端由 105 换向选择阀选通）</text>
+    <text x="316" y="332" font-size="14" fill="#22333c">↓ 10 / 11 → 凸轮执行气缸 → 凸轮转到正车 / 倒车位置</text>
+    <text x="316" y="356" font-size="14" fill="#22333c">↓ 空气分配器指示 55 / 56 → 50（或门）输出“换向到位”确认</text>
+    <text x="316" y="382" font-size="13.5" fill="#8a5a00">互锁：|转速| &lt; 10 rpm 才允许换向（否则执行气缸两腔都不进气）</text>
+
+    <!-- 起动 -->
+    <rect x="300" y="416" width="600" height="174" rx="10" fill="#eef4fa" stroke="#9db6c9" stroke-width="1.6"/>
+    <text x="316" y="444" font-size="16" font-weight="bold" fill="#1e5b8a">③ 起动链路（起动空气带转 → 发火）</text>
+    <text x="316" y="472" font-size="14" fill="#22333c">起动指令 33 → 27 起动控制阀（换向）→ 主起动阀 + 辅起动阀</text>
+    <text x="316" y="496" font-size="14" fill="#22333c">↓ 起动空气 → 空气分配器 26/118 → 1 号气缸起动阀</text>
+    <text x="316" y="520" font-size="14" fill="#22333c">↓ 带转主机；转速过发火转速 25 rpm 且确实在喷油 ⇒ 发火</text>
+    <text x="316" y="544" font-size="13.5" fill="#22333c">28 慢转电磁阀得电：控制气只经辅起动阀（小流量）低速转几转</text>
+    <text x="316" y="572" font-size="13.5" fill="#a5281c">互锁：盘车机合上（115 切断控制气）、换向未到位、无起动许可均不能起动</text>
+  </g>
+
+  <!-- 右列：执行机构 -->
+  <rect x="930" y="60" width="300" height="150" rx="10" fill="#ffffff" stroke="#c0392b" stroke-width="1.8"/>
+  <text x="946" y="88" font-size="15" font-weight="bold" fill="#a5281c">高压油泵 + 泵顶泄油阀</text>
+  <text x="946" y="116" font-size="13.5" fill="#22333c">油门刻度 = 齿条位置（0~100 %）</text>
+  <text x="946" y="140" font-size="13.5" fill="#22333c">实际喷油量 = 刻度 − 泄油旁通</text>
+  <text x="946" y="168" font-size="13.5" fill="#22333c">56/55 = 换向到位指示阀</text>
+
+  <rect x="930" y="228" width="300" height="170" rx="10" fill="#ffffff" stroke="#1e7e34" stroke-width="1.8"/>
+  <text x="946" y="256" font-size="15" font-weight="bold" fill="#1e7e34">燃油泵换向凸轮</text>
+  <text x="946" y="284" font-size="13.5" fill="#22333c">活塞行程 0（正车）↔ 1（倒车）</text>
+  <text x="946" y="308" font-size="13.5" fill="#22333c">凸轮位置决定喷油定时</text>
+  <text x="946" y="336" font-size="13.5" fill="#22333c">50 有气 = 换向到位确认</text>
+
+  <rect x="930" y="416" width="300" height="174" rx="10" fill="#ffffff" stroke="#1e5b8a" stroke-width="1.8"/>
+  <text x="946" y="444" font-size="15" font-weight="bold" fill="#1e5b8a">主起动阀 / 辅起动阀</text>
+  <text x="946" y="472" font-size="13.5" fill="#22333c">执行气缸活塞移动 3 s 行程</text>
+  <text x="946" y="496" font-size="13.5" fill="#22333c">阀芯转 90° ⇒ 通道由竖向转横向</text>
+  <text x="946" y="520" font-size="13.5" fill="#22333c">主阀：大流量起动空气</text>
+  <text x="946" y="544" font-size="13.5" fill="#22333c">辅阀：慢转 / 起动时的小流量</text>
+  <text x="946" y="572" font-size="13.5" fill="#a5281c">“工作 / 阻塞”键：阻塞时阀被锁在断开位</text>
+
+  <!-- 连线 -->
+  <line x1="270" y1="120" x2="298" y2="120" stroke="#2b3a45" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="270" y1="290" x2="298" y2="290" stroke="#2b3a45" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="270" y1="470" x2="298" y2="470" stroke="#2b3a45" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="900" y1="130" x2="928" y2="130" stroke="#c0392b" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="900" y1="300" x2="928" y2="300" stroke="#1e7e34" stroke-width="2" marker-end="url(#arg)"/>
+  <line x1="900" y1="500" x2="928" y2="500" stroke="#1e5b8a" stroke-width="2" marker-end="url(#ar)"/>
+
+  <!-- 底部说明 -->
+  <text x="930" y="616" font-size="12.5" fill="#6b7c88">细管 = 控制空气 0.7 MPa　粗管 = 起动空气 3.0 MPa</text>
+</svg>

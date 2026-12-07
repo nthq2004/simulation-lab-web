@@ -59,6 +59,7 @@ export class MainEngineLubeOilMimic extends BaseComponent {
             pid: { auto: true, sv: 45, out: 55, pv: 45 },
             engOn: true,        // 柴油机默认运行
             shdTrip: false,     // 安保停车标志（滑油低压开关动作 → 自动停车）
+            hostStop: false,    // 主机遥控侧自动停车 / 应急停车 ⇒ 柴油机模型停转
             fuelRate: 0.5,      // 负荷 50%
             press: 0.45,        // 泵出口压力
             filtUse: 0.02,      // 滤器压降
@@ -675,7 +676,7 @@ export class MainEngineLubeOilMimic extends BaseComponent {
         // 滑油温度：主机负荷（燃油/负荷设定）决定发热量，三通调节阀决定冷却量
         //   无冷却时的油温 = 38 + 47 × 负荷（负荷 0.9 → 80 ℃，满负荷 → 85 ℃）
         //   冷却口开度 OUT 越大越冷，OUT=100 % 时降到 40 ℃（冷却器出口温度）
-        const load = m.engOn ? m.fuelRate : 0;
+        const load = (m.engOn && !m.hostStop) ? m.fuelRate : 0;
         const tNoCool = 38 + 47 * load;
         const tTarget = any ? (40 + (tNoCool - 40) * (1 - m.cv3 / 100)) : 30;
         m.temp += (tTarget - m.temp) * Math.min(1, dt / 4);
@@ -718,7 +719,7 @@ export class MainEngineLubeOilMimic extends BaseComponent {
 
         // 柴油机：起停手柄 / 负荷指针 / 活塞 / 火焰
 try {
-        const eng = m.engOn;
+        const eng = m.engOn && !m.hostStop;
         if (this._engKnob) this._engKnob.rotation(eng ? 45 : -45);
         if (this._fuelPtr) this._fuelPtr.rotation(-90 + (m.fuelRate - 0.1) * 200);
         if (this._pistons) {
@@ -876,6 +877,8 @@ try {
         // 这里的 shdTrip 也一并复归**，报警系统的「M/E SAFETY SHUTDOWN ACTIVE」随之恢复
         const acM = this.sys && this.sys.ac600;
         if (acM) m.shdTrip = !!acM.engineTripped;
+        // **主机遥控侧自动停车 / 应急停车 ⇒ 本系统柴油机模型同步停转**（复位后自动恢复）
+        m.hostStop = !!(acM && (acM.shutDown || acM.emStopped));
         // 「主机安全保护动作」开关量：安保停车期间动作
         const shdnTag = kc && typeof kc.tag === 'function' ? kc.tag('ME-GEN-SHDN') : null;
         if (shdnTag) shdnTag.normal = m.shdTrip ? 1 : 0;

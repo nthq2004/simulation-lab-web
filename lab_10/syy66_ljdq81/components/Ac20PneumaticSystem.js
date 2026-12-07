@@ -1,6 +1,6 @@
 import Konva from 'konva';
 import { BaseComponent } from './BaseComponent.js';
-import { ac600Of } from '../tools/AC600Solver.js';
+import { ac600Of, TELEGRAPH, posToRpm } from '../tools/AC600Solver.js';
 
 /**
  * Ac20PneumaticSystem — AC 20（MC 主机）气动操纵系统（简化版）
@@ -29,7 +29,7 @@ import { ac600Of } from '../tools/AC600Solver.js';
  * ═══════════════════════════════════════════════════════════════
  */
 
-const W = 1660, H = 860;   // 底部控制气源阀（竖置）完整可见
+const W = 2000, H = 880;   // 右侧新增一列：驾驶台车钟 + 电子调速器
 
 const _rect = (o) => new Konva.Rect(Object.assign({ listening: false }, o));
 const _text = (o) => new Konva.Text(Object.assign({ listening: false, fontFamily: 'Arial, Microsoft YaHei' }, o));
@@ -55,6 +55,7 @@ const C_EDGE = '#1b2430';
 const C_BOX = '#0b3fa0';
 const C_VALBAR = '#3b4d9e';      // 数值框蓝条
 const C_OPEN = '#2ecc40';        // 截止阀导通（两三角填充）
+const C_PIPE_START = '#00d24a';  // 起动气路（有气亮绿）
 const C_AIR_ON = '#3fa3e8';      // 气动控制接口有先导气体（蓝色填充）
 const START_VALVE_TRAVEL_S = 1;  // 活塞最左 ⇄ 最右行程时间（s）
 // 三只选择阀：stateKey / 几何键 / 上位标注 / 下位标注
@@ -72,15 +73,25 @@ const MECH_VALS = [
     // 38：25 的复制件，放在 23 号阀右边
     { key: 'v38', geo: 'v38', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v38Pilot' },
     { key: 'v33', geo: 'v33', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v33Pilot', noVentTri: true },   // 38 的复制件（泄放改经单向节流阀）
+    { key: 'v37', geo: 'v37', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v37Pilot', noVentTri: true },   // 33 的复制件（31 号阀右侧 240 px）
+    { key: 'v11', geo: 'v11', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v11Pilot', noVentTri: true, rot: 90 },   // 37 的复制件（30 号阀右侧 40 px，再转 180°）
+    { key: 'v10', geo: 'v10', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v10Pilot', noVentTri: true, rot: 90 },   // 11 的复制件（29 号阀右侧 150 px）
+    { key: 'v14', geo: 'v14', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v14Pilot', noVentTri: true, rot: 180 },   // 10 的复制件（再转 180°）
+    { key: 'v15', geo: 'v15', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v15Pilot', noVentTri: true, rot: 180 },   // 10 的复制件（再转 180°）
     // 26 / 117：38 的复制件（气控两位三通）；26 逆时针旋转 90° 横放在 118 正下方，117 竖放在 26 下方
     { key: 'v117', geo: 'v117', noSpring: true, pilot: true, topSpring: true, shiftUp: true, noHit: true, cells25: true, pilotKey: 'v117Pilot' },
-    { key: 'v63', geo: 'v63', dx: 60, dy: 150 },            // 63 ：101 右 60 px、下 150 px
+    { key: 'v63', geo: 'v63', dx: 60, dy: 150, mechEnd: true },   // 63：机械端（两近竖线 + 小圆）
+    { key: 'v64', geo: 'v64', dx: 60, dy: 150, mechEnd: true },   // 64：63 的复制件（右 70 px）
+    { key: 'v55', geo: 'v55', dx: 60, dy: 150, mechEnd: true, rot: 90, plainCells: true },   // 55：64 的复制件，再顺时针 90°（横放；格内符号自绘）
+    { key: 'v56', geo: 'v56', dx: 60, dy: 150, mechEnd: true, rot: -90, plainCells: true },  // 56：55 的镜像（机械端在左、弹簧在右）
 ];
 const ZOOM_MIN = 0.6;            // 滚轮缩放下限
 const ZOOM_MAX = 3.0;            // 滚轮缩放上限
 const ZOOM_STEP = 1.09;          // 每格滚轮缩放倍率
 
 const C_PIPE_RED = '#ff2020';                          // 控制气管「有气」时的亮红色
+const C_PIPE_AHEAD = '#b14cf0';                        // 正车信号管路（有气亮紫色）
+const C_PIPE_ASTERN = '#ffa62b';                       // 倒车信号管路（有气亮橙色）
 const CHK_TH = (26.9 * Math.PI) / 180;                 // 止回阀斜线与水平夹角
 const CHK_TIP = (cx, r, dir = 1) => cx + dir * (r / Math.sin(CHK_TH));   // 球与斜线相切时的尖端 x
 
@@ -134,6 +145,58 @@ export class Ac20PneumaticSystem extends BaseComponent {
         this.config = { ...this.config, ...cfg };
         this._syncPipes();
         if (this.sys && this.sys.requestRedraw) this.sys.requestRedraw();
+    }
+
+    /**
+     * 集控台调速手柄 → 集控台转速指令：
+     *   · 调速区起点（aMin = −40°）对应最低稳定转速 21 rpm，最末端（a1 = 45°）对应 68 rpm；
+     *   · 停车 / 起动区（角 < aMin）一律 0 rpm。
+     */
+    _applyEcrFromHandle(ang) {
+        const M = this.model;
+        this._ectelAngle = ang;
+        if (!M) return 0;
+        const V = this._geo && this._geo.ectel;
+        if (!V) return 0;
+        // 手柄在「起动」区（停车点右侧到调速区起点之间）⇒ 告诉模型显示「起动」阶段
+        M.startLever = (ang > V.aStop && ang <= V.aMin);
+        let rpm = 0;
+        if (ang > V.aMin) {
+            const minR = (M.limits && M.limits.steadyMin) || 21;
+            rpm = minR + ((ang - V.aMin) / (V.a1 - V.aMin)) * (68 - minR);
+        }
+        rpm = Math.round(rpm * 10) / 10;
+        // 换向车钟在倒车且指令确实生效 ⇒ 车令取负（倒车）
+        const dir = this._ecrReverseDir();
+        if (M.setLeverContinuous) M.setLeverContinuous(Math.round(rpm * dir * 10) / 10, 'ECR');
+        return rpm;
+    }
+
+    /**
+     * 集控室换向车钟的**实际生效方向**：
+     *   · 车钟入口（69 号阀后）**没有气**（操纵手柄在调速区 ⇒ 64 下位）时换向指令不起作用 ⇒ 保持正车（+1）；
+     *   · 有气且车钟在「倒车」⇒ −1。
+     * 只有真正生效时，调速手柄给出的转速才带负号（倒车），车钟故障/不生效时不影响车令。
+     */
+    _ecrReverseDir() {
+        if (!this._airTest('ecRevIn')) return 1;
+        return (this._ecRevPos === 'ASTERN') ? -1 : 1;
+    }
+
+    /** 换向联锁：只有转速 < 10 rpm 才允许换向（空气分配器 / 燃油泵凸轮执行气缸不进气） */
+    _revLockOk() {
+        const M = this.model;
+        const rpm = Math.abs(Number(M && M.rpm) || 0);
+        return rpm < 10;
+    }
+
+    /** 取消 addClickablePart 自带的 3% 绿底（大热区会显得整块发绿） */
+    _killPartBg(hit) {
+        try {
+            const g = hit && hit.getParent && hit.getParent();
+            const bg = g && g.getChildren && g.getChildren()[0];
+            if (bg) { if (bg.fill) bg.fill('rgba(0,0,0,0)'); bg.visible(false); }   // hover 也不会再变绿
+        } catch (e) { /* ignore */ }
     }
 
     /** 本组件点击不弹浮动提示（反馈只靠阀位切换 / 指示灯 / 数值变化） */
@@ -276,7 +339,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
         g.topY = 40;                                  // 起动空气顶部主管 y（整体上移 15）
         g.airSrc = { x: 1480, y: 20, w: 30, h: 40 };  // 起动空气气源模块（上移 15，与主管对齐）
         g.topX2 = g.airSrc.x;                         // 顶部主管右端 = 气源模块左接口
-        g.airInX = 900;                                // 主管自左侧引入的起点（左移 60，避开气缸起动阀）
+        g.airInX = 880;                                // 主管自左侧引入的起点（再左移 20）
         // 阀件一律给外框 { x, y, w, h }：圆形阀的半径 = min(w, h)/2，圆心 = 外框中心
         g.msv = { x: 1280, y: 20, w: 40, h: 40 };     // 主起动阀（上移 15；圆心 1300, 40）
         g.stv = { x: 1197, y: 80, w: 35, h: 35 };     // 辅起动阀（上移 15；圆心 1214.5, 97.5）
@@ -346,7 +409,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
                 cx: pv.x - h1 / 2 - 30, cy: pv.y + w1 * 0.25, r: 5, code: '0',
             };
         }
-        g.sv = { x: 747, y: 690, w: 15, h: 35 };    // 85 号阀（或门阀 / 双座止回阀）；整体左移 100
+        g.sv = { x: 607, y: 690, w: 15, h: 35 };    // 85 号阀（或门阀 / 双座止回阀）；整体左移 100
         // 慢转电磁阀：位于主起动阀与 27 号阀之间的中部（阀体中心 ≈ (995, 182)）
         g.cval = { x: 1318, y: 200, w: 28, h: 24 };   // 慢转电磁阀（累计右移 300）
         // 控制气源两位三通阀已删除
@@ -403,7 +466,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
 
         // ── 盘车机 + 联锁机械两位三通阀（阀体坐标在 _mech3Way() 内按此推得）──
         // 两只机械控制的两位三通阀：都按「阀体两格外框 { x, y, w, h }」给参数（标准画法，无旋转参数）
-        g.mechValve = { x: 841, y: 729, w: 70, h: 26 };     // 115 号阀（盘车机联锁，左移 100）
+        g.mechValve = { x: 821, y: 729, w: 70, h: 26 };     // 115 号阀（盘车机联锁，再右移 30）
         // 101 号阀（竖立；按压式手柄，默认下位）
         // 纵向位置由「100 号阀下位·右上接口」反推，使两者的连线水平
         g.mechValveUp = { x: 180, y: 545, w: 26, h: 65 };
@@ -518,6 +581,13 @@ export class Ac20PneumaticSystem extends BaseComponent {
                     const y27 = g.ctrl27.y;                             // 27 左侧控制口中心高度
                     g.pipe33to27 = [x0, y0, xv, y0, xv, y27, g.ctrl27.x, y27];   // 终点＝控制头左缘
                 }
+                // 37 号阀：33 号阀的复制件，放在 31 号阀右侧 320 px；
+                // 纵向位置使「上阀位 · 左边缘 1/3 处」正好与 31 号阀出口同高（水平接管）
+                //   _mechVert 里上格接口在 y + (h/2)/3 = y + h/6
+                g.v37 = { ...g.v33, x: c31x + 300 - g.v33.w / 2, y: c31y - g.v33.h / 6 };
+                g.v37Pilot = { x: c31x + 300, y: g.v37.y + g.v37.h + 13 };
+                // 31 号阀右端输出 → 水平 → 37 号阀上阀位左上接口（左边缘 1/3）
+                g.pipe31to37 = [g.sv31.x + g.sv31.w / 2 + g.sv31.h / 2, c31y, g.v37.x, c31y];   // 起点＝31 旋转后右边缘
             }
             // 0 号控制气源：38 号阀右 50、上 60；向左 20 px 后分两路
             //   上路：向上 → 向左，接 25 号阀**上阀位右下入口**
@@ -546,10 +616,11 @@ export class Ac20PneumaticSystem extends BaseComponent {
                 // 该管中间引出一路 → 102 底部气路控制口
                 g.pipe102pilot = [g.v102Pilot.x, yp1, g.v102Pilot.x, g.v102Pilot.y];
             }
-            g.v63 = { ...g.mechValveUp, x: g.mechValveUp.x + 60, y: g.mechValveUp.y + 150 };
+            g.v63 = { ...g.mechValveUp, x: 227, y: 621 };   // 再下移 5
+            g.v64 = { ...g.mechValveUp, x: 318, y: 556 };   // 扇形末端小矩形下方
         }
         // 盘车机：上移 300 px（原 725）
-        g.tg = { x: 940, y: 365, w: 92, h: 42 };    // 宽再 −10、高再 −8
+        g.tg = { x: 920, y: 365, w: 92, h: 42 };    // 右移 30、宽度恢复
         // 盘车机左侧的联锁机械两位三通阀：随盘车机同步、与其垂直居中（y 由 tg 推出）
         g.mechValve.y = g.tg.y + (g.tg.h - g.mechValve.h) / 2;
         // 115 号阀「左阀位 · 右下接口」正下方 25 px 的 0 号控制气源（常供 0.7 MPa）
@@ -569,7 +640,23 @@ export class Ac20PneumaticSystem extends BaseComponent {
             g.pipe115to33 = [g.v115Out.x, g.v115Out.y, g.v115Out.x, g.v33In.y, g.v33In.x, g.v33In.y];
         }
         // 84 号阀：28 号阀（慢转电磁阀）的复制件，放在盘车机原位置的中心（855, 755）
-        g.v84 = { x: 755, y: 755, w: 28, h: 24 };   // 整体左移 100
+        g.v84 = { x: 615, y: 755, w: 28, h: 24 };   // 整体左移 100
+        // 40 号电磁阀：**84 的复制件，顺时针旋转 90°**，放在图左上角
+        g.v40 = { x: 156, y: 127, w: 28, h: 24 };   // 上移 20 + 15
+        // VIT 伺服装置：三位五通阀 + 执行气缸（活塞拉杆连到高压油泵左上喷油定时调节拉杆）
+        g.vit = {
+            vx: 206, vy: 21, vw: 100, vh: 29,               // 三位五通阀体（高度 −5、再上移 5）
+            cyl: { x: 206, y: 66.5, w: 96, h: 22 },         // 执行气缸（上移，使活塞杆与定时杆同高）
+            travel: 58,                                       // 活塞行程
+            rodX2: 356.5,                                     // 拉杆接到「喷油定时调节杆」左端
+            rodY: 77.5,                                       // 上面那根定时调节杆的高度（= 泵 y 25 + 70×0.75）
+            pilot: { x: 194, y: 29.5, w: 12, h: 12 },       // 左端气压控制接口（右缘与阀体左缘贴合）
+        };   // 再右移 60、下移 100
+        // 59 号减压阀：40 号阀左上角；53 号机械控制调压阀：40 号阀左下角（两者宽高均为原来的 2/3）
+        g.v59 = { cx: 76, cy: 45, w: 100 / 3, h: 80 / 3 };   // 再左移 20、再上移 15        // 减压阀（复用 _reduceValve）；宽高缩为 2/3
+        // 53 号阀输出特性图（横坐标 喷油量 0~100 %，纵坐标 输出气压 0~0.6 MPa）
+        g.chart53 = { x: 26, y: 322, w: 138, h: 88, maxP: 0.6 };   // 再左移 20、上移 20
+        g.v53 = { x: 60, y: 171, w: 116 / 3, h: 80 / 3, armL: 80 / 3, armR: 68 / 3, drop: 100 / 3 };   // 机械控制调压阀；宽高缩为 2/3
 
         // ── 右侧：气缸起动阀 + 空气分配器 ──
         // 1 号气缸起动阀（整块移到或门阀左侧）
@@ -650,6 +737,363 @@ export class Ac20PneumaticSystem extends BaseComponent {
         [['v87', 120], ['v89', 240], ['v91', 360]].forEach(([k, dx]) => {
             g[k] = { x: g.sv.x + dx, y: g.sv.y, w: g.sv.w, h: g.sv.h };
         });
+        // 91 号阀右端出口 → 向右 → 向上 → 37 号阀下端的气压控制口
+        if (g.v91 && g.v37Pilot) {
+            const xo = g.v91.x + g.v91.w, yo = g.v91.y + g.v91.h / 2;
+            g.pipe91to37 = [xo, yo, g.v37Pilot.x, yo, g.v37Pilot.x, g.v37Pilot.y];
+        }
+
+        // 128 号阀：25 号阀右边 70、上方 60（复制 31 号或门阀）
+        g.sv128 = { x: g.v25.x + g.v25.w + 120, y: g.v25.y - 60, w: 15, h: 35, rot: -90 };   // 再右移 50
+        // 127 号阀：31 号阀右侧（复制 84 号阀，逆时针旋转 90°）
+        {
+            const x128R = g.sv128.x + g.sv128.w / 2 + g.sv128.h / 2;   // 128 旋转后的右缘
+            const y128C = g.sv128.y + g.sv128.h / 2;                   // 128 中心高度
+            g.v127 = { x: x128R + 40 + 12, y: y128C - 2.33, w: 28, h: 24 };   // 上移，使输出管与 128 右入口水平
+            // 127 上阀位右下角接口 → 右侧 30 px 的 0 号控制气源
+            {
+                const inX = g.v127.x + g.v127.h / 2;        // 旋转 90° 后的右缘（接口所在边）
+                const inY = g.v127.y + 21 - 7;              // 上阀位（画布上方那格）的 T 型接口
+                g.airSig127 = { cx: inX + 30, cy: inY, r: 5, code: '0', inX, inY };
+                g.pipe127src = [inX + 25, inY, inX, inY];
+            }
+        }
+
+        // 80 下阀位右上接口 → 右 40 → 向上 → 向右 → 63 / 64 下阀位左下接口
+        if (g.v63 && g.v64) {
+            const y0 = 781.25, x0 = 132.5, x40 = x0 + 40;   // 下阀位右上（右边缘 1/4）
+            const p63 = { x: g.v63.x, y: g.v63.y + g.v63.h / 2 + (g.v63.h / 2) * 2 / 3 };
+            const p64 = { x: g.v64.x, y: g.v64.y + g.v64.h / 2 + (g.v64.h / 2) * 2 / 3 };
+            g.pipe80to63 = [x0, y0, x40, y0, x40, p63.y, p63.x, p63.y];
+            g.pipe80to64 = [x0, y0, x40, y0, x40, p64.y, p64.x, p64.y];
+        }
+
+        // 63 / 64 下阀位右下输出接口（右边缘 2/3 处）→ 向右 → 91 / 85 上部输入端口
+        if (g.v63 && g.v64) {
+            const yOut = (V) => V.y + V.h / 2 + (V.h / 2) * 2 / 3;   // 右边缘 2/3
+            if (g.v91) {
+                const x63 = g.v63.x + g.v63.w, y63 = yOut(g.v63);
+                const x91 = g.v91.x + g.v91.w / 2, y91 = g.v91.y;
+                g.pipe63to91 = [x63, y63, x91, y63, x91, y91];
+            }
+            if (g.sv) {
+                const x64 = g.v64.x + g.v64.w, y64 = yOut(g.v64);
+                const x85 = g.sv.x + g.sv.w / 2, y85 = g.sv.y;
+                g.pipe64to85 = [x64, y64, x85, y64, x85, y85];
+            }
+        }
+
+        // ── 集控台主机操纵手柄（63 号阀左侧，扇形 −60°…+75°）──
+        g.ectel = { cx: 280, cy: 570, r: 72, ri: 44, a0: -60, a1: 45, aStop: -55, aStart: -45, aMin: -40 };   // 右端角改为 45°   // 再上移 50、右移 30
+
+        // ── 换向车钟（集控台操纵手柄右侧）：3 档手柄 + 3 个气路接口 ──
+        //   档位：−40° 倒车 / 0° 停车 / +40° 正车（默认正车）；只画当前档的手柄实线，
+        //   另两档的虚线不画；左输入、右两路输出的短横线也不画，只在 E.ports 里记坐标
+        {
+            const k = 2 / 3, top = 515;                     // k = 整体缩放系数（宽度 / 高度都减为 2/3）；top 再上移 6
+            const r = 44 * k;
+            const E = {
+                cx: 500, top, r, k,
+                collarH: 14 * k,                            // 颈圈（圆顶下的横条）高度
+                bodyW: 54 * k, bodyH: 60 * k,               // 阀体（竖置矩形）
+                leverL: 56 * k - 8,                         // 手柄长度（再减 8）
+                aStep: 40,                                  // 三档角度（−40 / 0 / +40）
+            };
+            E.domeY = top + r;                              // 上半圆的圆心（= 圆顶底边）
+            E.collarY = E.domeY;
+            E.bodyY = E.collarY + E.collarH;
+            E.bodyX = E.cx - E.bodyW / 2;
+            // 气路接口（只记坐标，图上不画横线）：左＝输入，右上＝倒车输出，右下＝正车输出
+            E.ports = {
+                inX: E.bodyX, inY: E.bodyY + E.bodyH * 0.55,
+                ast: { x: E.bodyX + E.bodyW, y: E.bodyY + E.bodyH * 0.28 },
+                ahd: { x: E.bodyX + E.bodyW, y: E.bodyY + E.bodyH * 0.74 },
+            };
+            // 三个档位名（随图形一起收近）
+            E.lab = {
+                stop: { x: E.cx - 26, y: E.top - 47, w: 52 },      // 停车：下移 10
+                ast: { x: E.cx - 63, y: E.top - 8, w: 52 },        // 倒车：左移 5、上移 5
+                ahd: { x: E.cx + 19, y: E.top - 8, w: 52 },        // 正车：左移 5、上移 5
+            };
+            // 右上（倒车信号）→ 89 号阀上端输入；右下（正车信号）→ 87 号阀上端输入
+            if (g.v87 && g.v89) {
+                const pA = E.ports.ast, pD = E.ports.ahd;
+                const x89 = g.v89.x + g.v89.w / 2, y89 = g.v89.y;
+                const x87 = g.v87.x + g.v87.w / 2, y87 = g.v87.y;
+                g.pipeEcRevTo89 = [pA.x, pA.y, x89, pA.y, x89, y89];
+                g.pipeEcRevTo87 = [pD.x, pD.y, x87, pD.y, x87, y87];
+            }
+            // 64 号阀出口（右下 2/3）→ 右 30 → 向上 → 向右 →（单向延时阀 69）→ 换向车钟左输入接口
+            if (g.v64) {
+                const V = g.v64;
+                const x0 = V.x + V.w, y0 = V.y + V.h / 2 + (V.h / 2) * 2 / 3;
+                const x1 = x0 + 30;
+                const inY = E.ports.inY, inX = E.ports.inX;
+                // 69 号阀：车钟入口水平段的中间（复制 104 号阀的画法与尺寸）
+                const bw = 40, bh = 24;
+                const tx = Math.round(x1 + (inX - x1) / 2 - bw / 2);
+                g.throttle69 = { x: tx, y: inY - bh, w: bw, h: bh };   // 阀体**下边缘**落在管路上（与 104 一致）
+                g.pipe64to69 = [x0, y0, x1, y0, x1, inY, tx, inY];
+                g.pipe69toEcRev = [tx + bw, inY, inX, inY];
+            }
+            g.ecRev = E;
+        }
+
+        // ── 29 / 30 号阀（或门阀）：30 在距右边缘 200、距下边缘 200 处；29 在 30 正上方 ──
+        {
+            const bw = 15, bh = 35;
+            // 30：再上移 30、左移 20
+            // ⚠ 用固定坐标（原来按 this.W / this.H 推算，改动组件尺寸会把两只阀推到别处）
+            g.sv30 = { x: 1432.5, y: 612.5, w: bw, h: bh };
+            // 29：再上移 50（相对 30 的间距变成 70）
+            g.sv29 = { ...g.sv30, y: g.sv30.y - 70 };
+        }
+
+        // 89 → 30、87 → 29：右 20 → 向上 → 向右 → 向上，接两阀下面的输入端口
+        if (g.sv30 && g.sv29) {
+            const p30 = { x: g.sv30.x + g.sv30.w / 2, y: g.sv30.y + g.sv30.h };
+            const p29 = { x: g.sv29.x + g.sv29.w / 2, y: g.sv29.y + g.sv29.h };
+            if (g.v89) {
+                const xo = g.v89.x + g.v89.w, yo = g.v89.y + g.v89.h / 2, xr = xo + 20;
+                const yh = p30.y + 10;                                // 30 下方竖直段仅 10 px
+                g.pipe89to30 = [xo, yo, xr, yo, xr, yh, p30.x, yh, p30.x, p30.y];
+            }
+            if (g.v87) {
+                const xo = g.v87.x + g.v87.w, yo = g.v87.y + g.v87.h / 2, xr = xo + 20;
+                const yh = p29.y + 10;                                // 29 下方竖直段仅 10 px
+                g.pipe87to29 = [xo, yo, xr, yo, xr, yh, p29.x, yh, p29.x, p29.y];
+            }
+        }
+
+        // 30 号上方引出 10 px 后向左：A 经 91 正上方、85 正上方接 105 下阀位右上接口（右边缘 1/3）；
+        //                          B 一路向左到 85 正上方左边 15 px，再向上接 105 下阀位右下接口（右边缘 2/3）
+        if (g.sv30 && g.v105) {
+            const top = { x: g.sv30.x + g.sv30.w / 2, y: g.sv30.y };
+            const y0 = top.y - 10;                                 // 上引出 10 px
+            const x91 = g.v91.x + g.v91.w / 2;                     // 91 正上方
+            const x85 = g.sv.x + g.sv.w / 2;                       // 85 正上方
+            const xA = x85, xB = x85 - 15;                         // A：85 正上方；B：再左 15
+            const pv = g.v105.pivot, half = g.v105.h / 2;          // 旋转后：宽 = h，长 = w
+            const xR = pv.x + half;                                // 右边缘
+            const cellTop = pv.y;                                  // 下阀位（下半格）上边
+            const pA = { x: xR, y: cellTop + (g.v105.w / 2) / 3 };      // 右边缘 1/3
+            const pB = { x: xR, y: cellTop + ((g.v105.w / 2) * 2) / 3 }; // 右边缘 2/3
+            // A 路（30 ↔ 105 下阀位右上接口）：105 出口向右 → 向下 → 一直向右到 91 正上方 → 向下 → 接 30 顶部
+            const xA2 = x85 + 15;                                  // 105 出口右侧折点（85 正上方再右 15）
+            const yA2 = (y0 - 45) - 45;                             // 向下 45 后的水平段
+            g.pipe30to105A = [top.x, top.y, top.x, y0,
+                x91, y0, x91, yA2,
+                xA2, yA2, xA2, pA.y,
+                pA.x, pA.y];
+            // B 路从 29 号上方引出（同样上 10 px）
+            const top29 = { x: g.sv29.x + g.sv29.w / 2, y: g.sv29.y };
+            const y29 = top29.y - 10;
+            g.pipe29to105B = [top29.x, top29.y, top29.x, y29, xB, y29, xB, pB.y, pB.x, pB.y];
+        }
+
+        // ── 11 号阀（37 的复制件，逆时针旋转 90°）：30 号阀右侧 40 px，与 30 垂直居中 ──
+        if (g.sv30) {
+            const bw = g.v37 ? g.v37.h : 65, bh = g.v37 ? g.v37.w : 26;   // 旋转后：长 × 宽
+            g.v11 = { x: g.sv30.x + g.sv30.w + 30, y: g.sv30.y + g.sv30.h / 2 - bh / 2, w: bw, h: bh };   // 再左移 10
+            g.v11Pilot = { x: g.v11.x - 13, y: g.v11.y + g.v11.h / 2 };   // 再转 180° 后先导口在左端
+        }
+
+        // ── 10 号阀（11 的复制件）：29 号阀右侧 150 px，与 29 垂直居中 ──
+        if (g.sv29 && g.v11) {
+            g.v10 = { x: g.sv29.x + 125, y: g.sv29.y + g.sv29.h / 2 - g.v11.h / 2, w: g.v11.w, h: g.v11.h };   // 再左移 25
+            g.v10Pilot = { x: g.v10.x - 13, y: g.v10.y + g.v10.h / 2 };   // 先导口在左端（同 11）
+        }
+
+        // ── 29 → 10、30 → 11 的先导管 + 11 左下入口的 0 号控制气源 ──
+        if (g.sv29 && g.sv30 && g.v10 && g.v11) {
+            const out29 = { x: g.sv29.x + g.sv29.w, y: g.sv29.y + g.sv29.h / 2 };
+            const out30 = { x: g.sv30.x + g.sv30.w, y: g.sv30.y + g.sv30.h / 2 };
+            // 29 右边出口 → 10 左边气压控制口
+            g.pipe29to10 = [out29.x, out29.y, g.v10Pilot.x, g.v10Pilot.y];
+            // 30 右边出口 → 11 左边气压控制口
+            g.pipe30to11 = [out30.x, out30.y, g.v11Pilot.x, g.v11Pilot.y];
+            // 11 / 10 右阀位左下入口（下边缘 1/3 处）
+            const p11 = { x: g.v11.x + g.v11.w / 2 + (g.v11.w / 2) / 3, y: g.v11.y + g.v11.h };
+            const p10 = { x: g.v10.x + g.v10.w / 2 + (g.v10.w / 2) / 3, y: g.v10.y + g.v10.h };
+            // 0 号控制气源：放在 **10 号阀下方** 50 px，向上引入 10 左下入口，
+            // 再由气源下方向左绕到 11 号阀下方、向上引入 11 左下入口
+            g.airSig11 = { inX: p10.x, inY: p10.y, cx: p10.x, cy: p10.y + 50, r: 5, code: '0' };
+            g.pipe11src = [p10.x, p10.y + 45, p10.x, p10.y];
+            g.pipe11to10 = [p10.x, p10.y + 55, p10.x, p10.y + 90, p11.x, p10.y + 90, p11.x, p11.y];
+        }
+
+        // ── 燃油泵换向凸轮 + 执行气缸（10 / 11 号阀上方约 300 px）──
+        {
+            const brW = 55, brH = 73.3;                      // 宽度减半、高度 2/3
+            const cylW = 65, cylH = 29.3;
+            g.fp = { brX: 1455, brY: 110, brW, brH, cylX: 1538, cylY: 0, cylW, cylH };   // 整体上移 80
+            g.fp.rodY = g.fp.brY + brH / 2;                   // 活塞杆 / 横杆高度（架子中线）
+            g.fp.cylY = g.fp.rodY - cylH / 2;
+            g.fp.pistW = 7;                                   // 活塞厚
+            g.fp.pistX0 = g.fp.cylX + 5;                      // 活塞最左（正车）
+            g.fp.travel = cylW - 10 - g.fp.pistW;             // 行程
+            // 凸轮随动杆的特征点：以架子中线左右**对称**，保证正车 / 倒车两种状态一致
+            g.fp.pivot0 = { x: g.fp.brX + brW * 0.30, y: g.fp.rodY };   // 活塞最左时的销轴（正车）
+            g.fp.pivot1 = { x: g.fp.brX + brW * 0.70, y: g.fp.rodY };   // 活塞最右时的销轴（倒车）
+            g.fp.elbow = { x: g.fp.brX + brW * 0.50, y: g.fp.rodY + brH * 0.42 };
+            g.fp.roll0 = { x: g.fp.brX + brW * 0.95, y: g.fp.rodY + brH * 0.86 };   // 正车（右）
+            g.fp.roll1 = { x: g.fp.brX + brW * 0.05, y: g.fp.rodY + brH * 0.86 };   // 倒车（左）
+            g.fpLabel = { x: g.fp.brX + brW / 2 - 40, y: g.fp.brY - 38, w: 80 };
+        }
+
+        // ── 10 / 11 → 换向凸轮执行气缸：右阀位右上接口（上边缘 2/3）──
+        if (g.v10 && g.v11 && g.fp) {
+            const F = g.fp;
+            const botY = F.cylY + F.cylH;                       // 气缸下边缘
+            const inL = { x: F.cylX + F.cylW * 0.1, y: botY };  // 左下接口
+            const inR = { x: F.cylX + F.cylW * 0.9, y: botY };  // 右下接口
+            const port10 = { x: g.v10.x + g.v10.w / 2 + (g.v10.w / 2) * 2 / 3, y: g.v10.y };
+            const port11 = { x: g.v11.x + g.v11.w / 2 + (g.v11.w / 2) * 2 / 3, y: g.v11.y };
+            const jogY = F.brY + F.brH + 7;                     // 转折高度（架子下沿再下 7）
+            g.pipe10toFp = [port10.x, port10.y, port10.x, jogY, inR.x, jogY, inR.x, inR.y];
+            g.pipe11toFp = [port11.x, port11.y, port11.x, jogY, inL.x, jogY, inL.x, inL.y];
+            g.fpInL = inL;
+            g.fpInR = inR;
+            g.fpPort10 = port10;
+            g.fpPort11 = port11;
+        }
+
+        // ── 空气分配器换向凸轮（27 号阀左下方）：执行气缸 + 连杆 + 分配器滑块 ──
+        {
+            const cylW = 65, cylH = 25;                     // 宽度再 +10（左端位置不变）
+            const rodY = 375;                                  // 再上移 30
+            g.adCam = {
+                cylX: 1320, cylY: rodY - cylH / 2, cylW, cylH,   // 执行气缸再右移 15（整体宽度 +15）
+                rodY,
+                pistW: 8,
+                pistX0: 1320 + 6,
+                travel: cylW - 12 - 8,
+                pivot0: { x: 1167, y: rodY },     // 销轴左移 10（活塞杆延长 10）
+                pivot1: { x: 1230, y: rodY },     // 同步左移 10
+                blockW: 17, blockH: 26,           // 左侧矩形结构：宽高均减半，且固定不动
+                block0: { x: 1190, y: 462 },      // 再左移 10
+                block1: { x: 1190, y: 462 },
+            };
+        }
+
+        // ── 14 / 15 号阀（10 的复制件，竖立）：空气分配器换向凸轮右侧 ──
+        if (g.adCam) {
+            g.v14 = { x: 1465, y: 349, w: 26, h: 65 };   // 再上移 8
+            g.v15 = { x: 1404, y: 427, w: 26, h: 65 };   // 再右移 8
+            g.v14Pilot = { x: g.v14.x + 13, y: g.v14.y - 13 };   // 翻转后先导口在上端
+            g.v15Pilot = { x: g.v15.x + 13, y: g.v15.y - 13 };   // 翻转后先导口在上端
+        }
+
+        // ── 55 号阀（64 的复制件）在换向凸轮转动杆左侧；其上方再加一只或门阀（128 的复制件）──
+        if (g.adCam) {
+            g.v55 = { x: 1112.5, y: 395, w: 65, h: 26 };   // 横放；再左移 10
+            g.v56 = { x: 1219.5, y: 395, w: 65, h: 26 };   // 与 55 关于滑块中线（x 1198.5）对称
+            // 55 左阀位「下边缘 1/3」接口 → 向下接 87 → 29 的管道；56 右阀位「下边缘 2/3」接口 → 向下接 89 → 30 的管道
+            if (g.pipe87to29 && g.pipe89to30) {
+                const cw55 = g.v55.w / 2, cw56 = g.v56.w / 2;
+                g.port55 = { x: g.v55.x + cw55 / 3, y: g.v55.y + g.v55.h };
+                g.port56 = { x: g.v56.x + cw56 + (cw56 * 2) / 3, y: g.v56.y + g.v56.h };
+                g.pipe55to87 = [g.port55.x, g.port55.y, g.port55.x, g.pipe87to29[5]];   // 接到 87→29 的水平段
+                g.pipe56to89 = [g.port56.x, g.port56.y, g.port56.x, g.pipe89to30[5]];   // 接到 89→30 的水平段
+            }
+            g.svAd = { x: 1225, y: 331, w: 15, h: 35, rot: -90 };   // 50 号或门阀（再下移 25）
+        }
+
+        // ── 14 / 15 号阀接管：右下入口 ← 10 / 11 上方出口管；左下出口 → 换向凸轮执行气缸两腔 ──
+        if (g.v14 && g.v15 && g.adCam && g.fp) {
+            const inX14 = g.v14.x + g.v14.w, inY14 = g.v14.y + g.v14.h / 2 + (g.v14.h / 2) * 2 / 3;
+            const inX15 = g.v15.x + g.v15.w, inY15 = g.v15.y + g.v15.h / 2 + (g.v15.h / 2) * 2 / 3;
+            const outY14 = inY14, outY15 = inY15;
+            const camBot = g.adCam.cylY + g.adCam.cylH;                 // 执行气缸下边缘
+            const inL = g.adCam.cylX + g.adCam.cylW * 0.1;              // 左下入口
+            const inR = g.adCam.cylX + g.adCam.cylW * 0.9;              // 右下入口
+            // 入口：接 10 / 11 上方出口管的竖直段
+            g.pipe10to14 = [g.fpPort10.x, inY14, inX14, inY14];      // 起点＝10 上方出口管的竖直段
+            g.pipe11to15 = [g.fpPort11.x, inY15, inX15, inY15];      // 起点＝11 上方出口管的竖直段
+            // 出口：向左 → 向上 → 执行气缸右 / 左下入口
+            g.pipe14toCam = [g.v14.x, outY14, inR, outY14, inR, camBot];
+            g.pipe15toCam = [g.v15.x, outY15, inL, outY15, inL, camBot];
+        }
+
+        // ── 26/27 管路交点 → 15 / 14 号阀的气动控制口 ──
+        if (g.v14 && g.v15 && g.v26 && g.ctrl27) {
+            const jx = g.v26.x + g.v26.w + 13 + 65;            // 26 先导管竖段（与 _drawPipes 同算法）
+            const jy = g.ctrl27.y;                             // 交点（26 先导管与 27 控制管的交点）
+            const yb = jy + 25;                                // 向下 25 px 后向右
+            const x15 = g.v15Pilot.x, x14 = g.v14Pilot.x;
+            g.pipeJto15 = [jx, jy, jx, yb, x15, yb, x15, g.v15Pilot.y];
+            g.pipeJto14 = [jx, yb, x14, yb, x14, g.v14Pilot.y];
+        }
+
+        // ── 55 / 56 → 50 号阀；50 → 37 号阀上阀位右下 ──
+        if (g.v55 && g.v56 && g.svAd && g.v37) {
+            const S = g.svAd;                       // 50 号阀（横置：左/右为入口、上方为出口）
+            const cx50 = S.x + S.w / 2, cy50 = S.y + S.h / 2;
+            const halfW = S.h / 2;                  // 旋转后视觉半宽 = h/2
+            const halfH = S.w / 2;                  // 旋转后视觉半高 = w/2
+            const inL = { x: cx50 - halfW, y: cy50 };
+            const inR = { x: cx50 + halfW, y: cy50 };
+            const outT = { x: cx50, y: cy50 - halfH };
+            // 55 左阀位「上边缘 1/3」→ 50 左入口
+            const o55 = { x: g.v55.x + (g.v55.w / 2) / 3, y: g.v55.y };
+            g.pipe55to50 = [o55.x, o55.y, o55.x, inL.y, inL.x, inL.y];
+            // 56 右阀位「上边缘 2/3」→ 50 右入口
+            const o56 = { x: g.v56.x + g.v56.w / 2 + (g.v56.w / 2) * 2 / 3, y: g.v56.y };
+            g.pipe56to50 = [o56.x, o56.y, o56.x, inR.y, inR.x, inR.y];
+            // 50 上出口 → 上 10 → 左到 37 右边 10 px → 下 → 左接入 37 上阀位右下（右边缘 2/3）
+            const V37 = g.v37;
+            const p37 = { x: V37.x + V37.w, y: V37.y + (V37.h / 2) * 2 / 3 };
+            const xr37 = V37.x + V37.w + 10;
+            g.pipe50to37 = [outT.x, outT.y, outT.x, outT.y - 10, xr37, outT.y - 10, xr37, p37.y, p37.x, p37.y];
+        }
+
+        // ── 84 号阀左侧：慢转选择转换开关（标准旋钮；左 45° 正常 / 右 45° 慢转）──
+        g.knobSlow = { cx: 330, cy: 745, R: 33 };
+
+        // ── 驾驶台车钟（第 1 页驾控台车钟的 2/3 复制件，与 M.leverRpm.BRIDGE 完全同步）──
+        // 尺寸：宽 = 196.7、高 = 164.7（横纵各自缩放）；位置：90 号阀右侧、再右移 15 / 上移 30
+        const BT_W = 340 * (2 / 3) - 30, BT_H = 344 / 3 + 50;
+        g.btel = {
+            x: 1050, y: 669,
+            w: BT_W, h: BT_H,
+            kx: BT_W / 340, ky: BT_H / 344,
+        };
+        // ── 电子调速器（4 端：左＝给定/实际转速、上＝时序输入、右＝油门开度指令）──
+        g.gov = { x: 1297, y: 698, w: 260, h: 126 };   // 在车钟右边（宽 260）；高 106 → 126；再右移 15
+        // ── 调速器右侧：控制地点 + 辅车钟 两列圆形指示灯（两列紧靠）──
+        g.lamp = {
+            panel: { x: 1585, y: 680, w: 112, h: 176 },
+            r: 22,
+            pos: [
+                { key: 'BRIDGE', label: 'Bridge', cx: 1611, cy: 706, color: '#ffffff' },
+                { key: 'ECR', label: 'ECR', cx: 1611, cy: 758, color: '#e8d84a' },
+                { key: 'LOCAL', label: 'Local', cx: 1611, cy: 810, color: '#e8873a' },
+            ],
+            mode: [
+                { key: 'SEA', label: 'At Sea', cx: 1667, cy: 706, color: '#ffffff' },
+                { key: 'STANDBY', label: 'Standby', cx: 1667, cy: 758, color: '#e8d84a' },
+                { key: 'FWE', label: 'FWE', cx: 1667, cy: 810, color: '#e8873a' },
+            ],
+        };
+
+        // ── 高压油泵（25 号阀左侧）──
+        g.pump = { x: 370, y: 25, w: 60, h: 120 };   // 整体左移 30、上移 15
+        g.pumpLabel = { x: g.pump.x + g.pump.w - 12, y: g.pump.y + 10, w: 90 };
+        // 油泵右侧：柴油机气缸（活塞往复 + 燃烧火焰）
+        g.cyl = {
+            x: 585, y: 12, w: 60, h: 65,        // 缸筒（再右移 15）
+            pistonH: 10, stroke: 24,            // 活塞高、行程（下行距离加倍）
+            crankY: 85, crankR: 22,             // 连杆再缩短 15
+        };
+        // 泵下方 5 个组件：杠杆 / 电动执行器 / 调油手轮 / 遥控按钮 / 机旁按钮
+        g.pumpExt = {
+            // 杠杆：上端圆点与油泵「调油量调节拉杆」左端重合；长度缩短 20
+            lever: { x: 356.5, x1: 276.5, y0: 107.5, y1: 192.5, r0: 4, r1: 6 },   // 接口（上端）再上移 15
+            act: { x: 348, y: 149, w: 58, h: 34 },
+            remote: { x: 426, y: 153, w: 42, h: 24 },
+            wheel: { cx: 374, cy: 235, r: 30 },
+            local: { x: 426, y: 223, w: 42, h: 24 },
+        };
 
         // ── 主起动阀「工作 / 阻塞」按键与指示灯 ──
         g.workKey = { x: 1370, y: 15, w: 30, h: 18 };    // 工作（上移 7）
@@ -698,31 +1142,48 @@ export class Ac20PneumaticSystem extends BaseComponent {
             slowSolenoidNo: { cx: g.cvalBox.x + g.cvalBox.w + 17, cy: g.cvalBox.y - 11, r: 13, text: '28' },
             orValve: { x: g.sv.x - 14, y: g.sv.y - 24, w: 60 },
             v85No: { cx: g.sv.x - 16, cy: g.sv.y + 10, r: 13, text: '85' },   // 阀体左侧
+            v30No: { cx: g.sv30.x - 16, cy: g.sv30.y + 18, r: 13, text: '30' },   // 下移 8
+            v29No: { cx: g.sv29.x - 16, cy: g.sv29.y + 18, r: 13, text: '29' },   // 下移 8
+            v11No: g.v11 ? { cx: g.v11.x + g.v11.w / 2, cy: g.v11.y - 20, r: 13, text: '11' } : null,   // 阀体上方居中
+            v14No: g.v14 ? { cx: g.v14.x + g.v14.w + 19, cy: g.v14.y + g.v14.h - 41, r: 13, text: '14' } : null,   // 再上移 15、右移 3
+            v15No: g.v15 ? { cx: g.v15.x + g.v15.w + 19, cy: g.v15.y + g.v15.h - 41, r: 13, text: '15' } : null,   // 再上移 15、右移 3
+            v10No: g.v10 ? { cx: g.v10.x + g.v10.w / 2, cy: g.v10.y - 20, r: 13, text: '10' } : null,
             // 起动控制阀：一个圆圈 + 粗体编号（代表 27 号阀）
             startCtrlNo: { cx: g.v5a.x + 7, cy: g.v5a.y - 27, r: 13, text: '27' },
             // 100 号阀（慢转控制阀）：圆圈 + 编号（放在阀体右上外方）
             slowCtrlNo: { cx: g.v5b.pivot.x + g.v5b.h / 2 + 22, cy: g.v5b.pivot.y - 34, r: 13, text: '100' },
-            v80No: { cx: g.v80.pivot.x + g.v80.h / 2 + 22, cy: g.v80.pivot.y - 34, r: 13, text: '80' },
+            v80No: { cx: g.v80.pivot.x - g.v80.h / 2 - 22, cy: g.v80.pivot.y - 34, r: 13, text: '80' },   // 移到阀体左侧
             v105No: { cx: g.v105.pivot.x + g.v105.h / 2 + 22, cy: g.v105.pivot.y - 34, r: 13, text: '105' },
             // 101 号阀（盘车机上方的机械两位三通阀）：圆圈 + 编号
             mechValveNo: { cx: g.mechValveUp.x - 18, cy: g.mechValveUp.y + 2, r: 13, text: '101' },   // 左侧（右边被 102 占位）
-            v102No: { cx: g.v102.x - 18, cy: g.v102.y + 2, r: 13, text: '102' },   // 左上角
-            v63No: { cx: g.v63.x + g.v63.w + 16, cy: g.v63.y + 10, r: 13, text: '63' },
+            v102No: { cx: g.v102.x + g.v102.w + 18, cy: g.v102.y - 12, r: 13, text: '102' },   // 右上角
+            v63No: { cx: g.v63.x + g.v63.w + 16, cy: g.v63.y + 18, r: 13, text: '63' },
+            v55No: g.v55 ? { cx: g.v55.x - 16, cy: g.v55.y + g.v55.h + 22, r: 13, text: '55' } : null,   // 再下移 16
+            v56No: g.v56 ? { cx: g.v56.x + 24, cy: g.v56.y + g.v56.h + 24, r: 13, text: '56' } : null,   // 再右移 40、下移 18
+            v50No: g.svAd ? { cx: g.svAd.x + 37, cy: g.svAd.y + 1, r: 13, text: '50' } : null,   // 右上角
+            v64No: { cx: g.v64.x + g.v64.w + 16, cy: g.v64.y + 10, r: 13, text: '64' },
             v103No: { cx: g.sv103.x - 18, cy: g.sv103.y + 10, r: 13, text: '103' },   // 左侧
             v104No: { cx: g.throttle104.x + 19, cy: g.throttle104.y - 22, r: 13, text: '104' },   // 阀体上方，再右移 15
+            v69No: g.throttle69 ? { cx: g.throttle69.x + 19, cy: g.throttle69.y - 22, r: 13, text: '69' } : null,   // 69 号阀（车钟入口）
             v25No: { cx: g.v25.x - 23, cy: g.v25.y + 32, r: 13, text: '25' },   // 左移 5、下移 30
             v38No: { cx: g.v38.x - 16, cy: g.v38.y + g.v38.h - 6, r: 13, text: '38' },   // 阀体左下角
             v33No: { cx: g.v33.x - 16, cy: g.v33.y + g.v33.h - 6, r: 13, text: '33' },   // 阀体左下角（同 38）
+            v37No: { cx: g.v37.x - 16, cy: g.v37.y + g.v37.h - 6, r: 13, text: '37' },   // 阀体左下角（与 33 同一版式）
             v115No: { cx: g.mechValve.x - 16, cy: g.mechValve.y + g.mechValve.h + 18, r: 13, text: '115' },   // 阀体左下角外侧（下移 8）
             v84No: { cx: g.v84.x - 46, cy: g.v84.y - 28, r: 13, text: '84' },   // 再左移 20、上移 10
+            v40No: { cx: g.v40.x, cy: g.v40.y + 51, r: 13, text: '40' },   // 标在弹簧正下方
+            v59No: { cx: g.v59.cx - 46, cy: g.v59.cy + 22, r: 13, text: '59' },   // 移到气源左侧下方，避让「0」方框
+            v53No: { cx: g.v53.x + g.v53.w / 2, cy: g.v53.y + g.v53.h + 22, r: 13, text: '53' },   // 标在阀体下面
             v86No: { cx: g.v86.x - 46, cy: g.v86.y - 28, r: 13, text: '86' },
             v88No: { cx: g.v88.x - 46, cy: g.v88.y - 28, r: 13, text: '88' },
             v90No: { cx: g.v90.x - 46, cy: g.v90.y - 28, r: 13, text: '90' },
             v87No: { cx: g.v87.x - 16, cy: g.v87.y + 10, r: 13, text: '87' },
             v89No: { cx: g.v89.x - 16, cy: g.v89.y + 10, r: 13, text: '89' },
             v91No: { cx: g.v91.x - 16, cy: g.v91.y + 10, r: 13, text: '91' },
+            v128No: { cx: g.sv128.x + g.sv128.w / 2 - 10, cy: g.sv128.y + g.sv128.h + 13, r: 13, text: '128' },   // 阀体下方（左移10、下移5）
+            v127No: { cx: g.v127.x + 38, cy: g.v127.y + 53, r: 13, text: '127' },   // 阀体右下角（右移10、下移10）
             v23No: { cx: g.sv23.x + g.sv23.w / 2 - g.sv23.h / 2 - 24, cy: g.sv23.y + g.sv23.h / 2 - g.sv23.w / 2 - 8, r: 13, text: '23' },   // 横置阀体的左上角、再左移 10
-            v31No: { cx: g.sv31.x + g.sv31.w / 2, cy: g.sv31.y + g.sv31.h / 2 + 22, r: 13, text: '31' },   // 阀体下方
+            v31No: { cx: g.sv31.x + g.sv31.w / 2 - 29, cy: g.sv31.y + g.sv31.h / 2 - 27, r: 13, text: '31' },   // 阀体左上角（右 5、上 5）
             // 控制气源阀的标注已删除
             turningGear: { x: g.tg.x, y: g.tg.y + 3, w: g.tg.w },   // 上移 3
         };
@@ -814,18 +1275,58 @@ export class Ac20PneumaticSystem extends BaseComponent {
             //   （若以后要把 0 号气源的支路接到 38 下端先导口，只要把下面的 false 改为对应支路的气路键即可）
             // 84 号阀右阀位右上输出（输入为 80 号阀来的控制气）
             // 80 号阀：输入管路有气 + 工作于下位（V80 = false）⇒ 连到 84 的管道有气；否则没气
-            case 'v80Out': return this._airTest('v100LowOut') && !this._v5State.V80;
-            case 'v84Out': return this._airTest('v80Out') && !!(this._mv3Parts && this._mv3Parts.v84 && this._mv3Parts.v84.shift);
+            // 80 号阀：输入有气时 —— 上位 → 右上（右边缘 1/4）出口有气；下位 → 右下（右边缘 3/4）出口有气
+            case 'v80UpOut': return this._airTest('v100LowOut') && !!(this._v5State && this._v5State.V80);
+            case 'v80LowOut': return this._airTest('v100LowOut') && !(this._v5State && this._v5State.V80);
+            case 'v80Out': return this._airTest('v80LowOut');          // 兼容旧引用（= 下位输出）
+            // 换向车钟：输入有气时，手柄正车 → 右下（正车信号）有气；倒车 → 右上（倒车信号）有气；
+            //   停车 → 两路都没气；输入没气 → 两路都没气
+            // 69 号阀（单向延时阀）：入口有气 → 立即有气；入口失气 → 保持 3 s 后失气
+            case 'v69Out': return this._airTest('v64Out') || (this._t69 || 0) > 0;
+            case 'ecRevIn': return this._airTest('v69Out');           // 车钟输入 = 经 69 号阀后的控制气
+            case 'ecRevAsternOut': return this._airTest('ecRevIn') && this._ecRevPos === 'ASTERN';
+            case 'ecRevAheadOut': return this._airTest('ecRevIn') && this._ecRevPos === 'AHEAD';
+            // 63 / 64 号阀：输入（80 号阀右上出口）有气 + 工作于**上位** ⇒ 输出有气；否则没气
+            case 'v63Out': return this._airTest('v80UpOut') && !!(this._mechSt && this._mechSt.v63 && this._mechSt.v63.up);
+            case 'v64Out': return this._airTest('v80UpOut') && !!(this._mechSt && this._mechSt.v64 && this._mechSt.v64.up);
+            case 'v84Out': return this._airTest('v80LowOut') && !!(this._mv3Parts && this._mv3Parts.v84 && this._mv3Parts.v84.shift);
+            // 53 号机械控制调压阀：入口为 0 号控制气源，出口气压随喷油量（齿条刻度）变化
+            case 'v53Out': return (Number(this._pumpRackVal) || 0) > 0.5;
             // 86 / 88 / 90：与 84 同一套逻辑（输入有气 + 右阀位）
-            case 'v86Out': return this._airTest('v80Out') && !!(this._mv3Parts && this._mv3Parts.v86 && this._mv3Parts.v86.shift);
-            case 'v88Out': return this._airTest('v80Out') && !!(this._mv3Parts && this._mv3Parts.v88 && this._mv3Parts.v88.shift);
-            case 'v90Out': return this._airTest('v80Out') && !!(this._mv3Parts && this._mv3Parts.v90 && this._mv3Parts.v90.shift);
+            case 'v86Out': return this._airTest('v80LowOut') && !!(this._mv3Parts && this._mv3Parts.v86 && this._mv3Parts.v86.shift);
+            case 'v88Out': return this._airTest('v80LowOut') && !!(this._mv3Parts && this._mv3Parts.v88 && this._mv3Parts.v88.shift);
+            case 'v90Out': return this._airTest('v80LowOut') && !!(this._mv3Parts && this._mv3Parts.v90 && this._mv3Parts.v90.shift);
             // 87 / 89 / 91：与 85 同一套（双座止回阀 / 或门）
-            case 'v87Out': return this._airTest('v86Out') || this._airTest('abC');
-            case 'v89Out': return this._airTest('v88Out') || this._airTest('abC');
-            case 'v91Out': return this._airTest('v90Out') || this._airTest('abC');
+            case 'v128Out': return this._airTest('v23Out') || this._airTest('v127Out');   // 128 或门输出
+            case 'pumpAir': return this._airTest('v128Out');   // 油泵气动卸油阀控制口 ← 128 输出
+            case 'v127In': return true;                    // 127 的 0 号控制气源（常供）
+            // 127 号阀：输入有气 + 有电（工作于下位）⇒ 输出有气，否则没气
+            case 'v127Out': return this._airTest('v127In') && !!(this._mv3Parts && this._mv3Parts.v127 && this._mv3Parts.v127.shift);
+            // 85 / 87 / 89 / 91 或门阀：上端有气 或 下端有气 ⇒ 右端输出有气
+            //   85：上端 ← 64 号阀输出（集控室停车信号）；下端 ← 84 号阀输出
+            //   91：上端 ← 63 号阀输出；             下端 ← 90 号阀输出
+            //   87：上端未接管；                     下端 ← 86 号阀输出
+            //   89：上端未接管；                     下端 ← 88 号阀输出
+            case 'v85Out': return this._airTest('v64Out') || this._airTest('v84Out');
+            case 'v87Out': return this._airTest('ecRevAheadOut') || this._airTest('v86Out');    // 上端 ← 换向车钟正车信号
+            case 'v89Out': return this._airTest('ecRevAsternOut') || this._airTest('v88Out');   // 上端 ← 换向车钟倒车信号
+            case 'v91Out': return this._airTest('v63Out') || this._airTest('v90Out');
+            // 105 号阀（正车/倒车选择阀）：**左边入口有气**才有输出；手柄倒车(上位)→右上(1/3)、正车(下位)→右下(2/3)
+            case 'v105OutA': return this._airTest('v104Out') && !!(this._v5State && this._v5State.V105);
+            case 'v105OutB': return this._airTest('v104Out') && !(this._v5State && this._v5State.V105);
+            // 29 / 30 或门阀：**上端或下端任一入口有气 ⇒ 右端输出有气**，否则没气
+            // 29 / 30 的**上端入口**接 105 换向选择阀下阀位右边缘 1/3、2/3（机旁正/倒车选择）
+            case 'v29TopIn': return this._airTest('v105OutB');   // 29 上端 ← 105（正车选择位）
+            case 'v29Out': return this._airTest('v29TopIn') || this._airTest('v87Out');
+            // 55：输入（87 侧）有气 且 工作在**右位** ⇒ 输出有气；56：输入（89 侧）有气 且 工作在**左位** ⇒ 输出有气
+            case 'v55Out': return this._airTest('v87Out') && !!(this._mechSt && this._mechSt.v55 && this._mechSt.v55.up);
+            case 'v56Out': return this._airTest('v89Out') && !!(this._mechSt && this._mechSt.v56 && this._mechSt.v56.up);
+            // 50 号或门阀：左 / 右任一入口有气 ⇒ 上出口有气
+            case 'v50Out': return this._airTest('v55Out') || this._airTest('v56Out');
+            case 'v30TopIn': return this._airTest('v105OutA');   // 30 上端 ← 105（倒车选择位）
+            case 'v30Out': return this._airTest('v30TopIn') || this._airTest('v89Out');
             // 38 号阀下端气动控制口：接 85 号阀输出（或门：84 输出 或 慢转电磁阀 C）
-            case 'v38PilotIn': return this._airTest('v84Out') || this._airTest('abC');
+            case 'v38PilotIn': return this._airTest('v85Out');
             case 'v38Pilot': return this._airTest('v38PilotIn');
             // 33 号阀：右边（右下接口）＝输入，左上出口＝输出
             //   · 下位：输入有气 ⇒ 输出立即有气
@@ -843,7 +1344,9 @@ export class Ac20PneumaticSystem extends BaseComponent {
                 return !!(s33 && s33.up) && (this._t33 || 0) > 0;
             }
             // 31 号阀（或门阀）上端输出：仅左入口接管 ⇒ 与 101 号阀出口同压
-            case 'v31Out': return this._airTest('v101Out');
+            // 31 号阀（或门）：左 / 右任一入口有气 ⇒ 上端输出有气
+            case 'v31InR': return this._airTest('v37Out');     // 右侧入口 ← 37 号阀左侧输出
+            case 'v31Out': return this._airTest('v101Out') || this._airTest('v31InR');
             // 115 号阀：左阀位（盘车机脱开＝直通位）时右上输出接口有气；合上盘车机即切断
             case 'v115In': return true;                       // 115 右下接口的 0 号控制气源（常供）
             case 'v115Out': return !this._mechShift;
@@ -862,6 +1365,35 @@ export class Ac20PneumaticSystem extends BaseComponent {
             case 'v117Pilot': return this._airTest('v117PilotIn');
             case 'v33PilotIn': return this._airTest('v31Out');
             case 'v33Pilot': return this._airTest('v33PilotIn');
+            // 37 号阀下端控制口：接 91 号阀右端输出
+            case 'v37PilotIn': return this._airTest('v91Out');
+            // 11 号阀下端控制口（尚未接管路 ⇒ 无气，弹簧保持上位）
+            case 'v11PilotIn': return this._airTest('v30Out');   // 30 号阀右边出口
+            case 'v11Pilot': return this._airTest('v11PilotIn');
+            // 燃油泵换向凸轮执行气缸两腔进气（默认无，程序化用 setFpAir）
+            case 'v10Out': return this._airTest('v29Out');                    // 29 供气经 10 号阀到执行气缸右腔
+            case 'v11Out': return this._airTest('v30Out');                    // 30 供气经 11 号阀到执行气缸左腔
+            case 'fpL': return this._revLockOk() && (!!this._fpAirL || this._airTest('v11Out'));
+            // 空气分配器换向凸轮的执行气缸两腔（右腔 ⇒ 正车；左腔 ⇒ 倒车）
+            // 14 / 15：右端输入有气 **且** 上端（先导）输入没气 ⇒ 左端输出才有气；否则输出没气
+            case 'v14Out': return this._airTest('v10Out') && !this._airTest('v14Pilot');   // 14 号阀（正车）
+            case 'v15Out': return this._airTest('v11Out') && !this._airTest('v15Pilot');   // 15 号阀（倒车）
+            // ⚠ 换向联锁：**转速 ≥ 10 rpm 时不允许换向**（凸轮执行气缸两腔都不进气）
+            case 'adCamR': return this._revLockOk() && this._airTest('v14Out');    // 执行气缸右腔 ← 14 号阀出口
+            case 'adCamL': return this._revLockOk() && this._airTest('v15Out');    // 执行气缸左腔 ← 15 号阀出口
+            case 'fpR': return this._revLockOk() && (!!this._fpAirR || this._airTest('v10Out'));
+            // 10 号阀下端控制口（尚未接管路 ⇒ 无气，弹簧保持上位）
+            case 'v10PilotIn': return this._airTest('v29Out');   // 29 号阀右边出口
+            case 'v10Pilot': return this._airTest('v10PilotIn');
+            // 14 / 15 号阀下端控制口（尚未接管路 ⇒ 无气，弹簧保持上位）
+            case 'v14PilotIn': return this._airTest('v26Pilot');
+            case 'v14Pilot': return this._airTest('v14PilotIn');
+            case 'v15PilotIn': return this._airTest('v26Pilot');
+            case 'v15Pilot': return this._airTest('v15PilotIn');
+            case 'v37Pilot': return this._airTest('v37PilotIn');
+            // 37 号阀：右侧输入口有气 **且** 下端控制口有气 ⇒ 左侧输出口有气，否则没气
+            case 'v37In': return this._airTest('v50Out');        // 右侧输入口 ← 50 号阀上出口
+            case 'v37Out': return this._airTest('v37In') && this._airTest('v37Pilot');
             // 103 号阀（或门阀）出口：101 / 102 任一路有气即有气
             case 'v103Out': return this._airTest('v101Out') || this._airTest('v102Out');
             // 104 号阀出口：入口有气 → 立刻有气；入口失气 → 保持 3 s 后失气
@@ -884,8 +1416,8 @@ export class Ac20PneumaticSystem extends BaseComponent {
             if (it.alsoFill) it.node.fill(c);
         });
     }
-    _cap(s, x, y, w, t, size, color) {
-        s.add(_text({ x, y, width: w, align: 'center', fontSize: size || 14, fill: color || '#10222b', text: t }));
+    _cap(s, x, y, w, t, size, color, bold) {
+        s.add(_text({ x, y, width: w, align: 'center', fontSize: size || 14, fill: color || '#10222b', text: t, fontStyle: bold ? 'bold' : 'normal' }));
     }
     /**
      * 控制气源信号标记（可复用）
@@ -910,6 +1442,16 @@ export class Ac20PneumaticSystem extends BaseComponent {
      *  · 白底圆圈（默认 r = 13、描边 1.6）+ 居中粗体数字
      *  · 两位数字用 15 px、三位及以上自动缩到 12 px（保证不出圈）
      */
+    /** 管路号标注：浅绿圆角矩形 + 居中数字（宽度 26 / 高 17） */
+    _pipeNo(s, cx, cy, text) {
+        const bw = 26, bh = 17;
+        s.add(_rect({
+            x: cx - bw / 2, y: cy - bh / 2, width: bw, height: bh,
+            fill: '#7ddc7d', stroke: '#10222b', strokeWidth: 1.6,
+        }));
+        this._cap(s, cx - bw / 2, cy - bh / 2 + 1.5, bw, text, 12, '#10222b', true);
+    }
+
     _valveNo(s, B) {
         const r = B.r || 13;
         const txt = String(B.text);
@@ -1040,8 +1582,8 @@ export class Ac20PneumaticSystem extends BaseComponent {
                 const nx = -Math.sin(ang), ny = Math.cos(ang);
                 g.add(_line({ points: [hx + nx * hw, hy + ny * hw, ax1, ay1, hx - nx * hw, hy - ny * hw], stroke: E, strokeWidth: 1.8, lineJoin: 'round' }));
             };
-            const tee = (bx) => {                      // 封住下边接口的 T 型
-                g.add(_line({ points: [bx - 6, H / 2 - 7, bx + 6, H / 2 - 7], stroke: E, strokeWidth: 1.9 }));
+            const tee = (bx) => {                      // 封住下边接口的 T 型（横线缩短到 2/3）
+                g.add(_line({ points: [bx - 4, H / 2 - 7, bx + 4, H / 2 - 7], stroke: E, strokeWidth: 1.9 }));
                 g.add(_line({ points: [bx, H / 2 - 7, bx, H / 2], stroke: E, strokeWidth: 1.9 }));
             };
             // 左格（左阀位）：下边缘 1/3 → 上边缘 2/3
@@ -1049,12 +1591,14 @@ export class Ac20PneumaticSystem extends BaseComponent {
             tee(-7);
             // 右格（右阀位）
             tee(7);
-            arr(W - 4, -H / 2 + 1, W - 4, H / 2 - 1);
-            // 右上外面三角（通大气）
-            g.add(_line({
-                points: [W, -9, W, -1, W + 7, -5],
-                closed: true, fill: '#ffffff', stroke: E, strokeWidth: 1.8,
-            }));
+            arr((W * 2) / 3, -H / 2, (W * 2) / 3, H / 2);   // 上边缘 2/3 → 下边缘 2/3
+            // 右上外面三角（通大气）—— opt.noTri 时不画（127 号阀）
+            if (!(opt && opt.noTri)) {
+                g.add(_line({
+                    points: [W, -9, W, -1, W + 7, -5],
+                    closed: true, fill: '#ffffff', stroke: E, strokeWidth: 1.8,
+                }));
+            }
         } else if (slowCells) {
             // ── 左格：向下箭头（左） + 右下角 T 型截止符 + 左下出口外三角形 ──
             {
@@ -1065,7 +1609,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
                     stroke: C_EDGE, strokeWidth: 2, lineJoin: 'round',
                 }));
                 const tx = -W + W * 0.80, tyBar = H / 2 - H * 0.30;   // 右下角 T 型截止符
-                g.add(_line({ points: [tx - W * 0.16, tyBar, tx + W * 0.16, tyBar], stroke: C_EDGE, strokeWidth: 2 }));
+                g.add(_line({ points: [tx - W * 0.107, tyBar, tx + W * 0.107, tyBar], stroke: C_EDGE, strokeWidth: 2 }));
                 g.add(_line({ points: [tx, tyBar, tx, H / 2], stroke: C_EDGE, strokeWidth: 2 }));
                 const vx = -W + W * 0.28, vb = W * 0.30;               // 左下出口外的等边三角形
                 g.add(_line({
@@ -1076,7 +1620,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
             // ── 右格：左下 T 型截止阀 + 右下 → 左上 斜箭头 ──
             {
                 const tx = W * 0.22, tyBar = H / 2 - H * 0.30;
-                g.add(_line({ points: [tx - W * 0.16, tyBar, tx + W * 0.16, tyBar], stroke: C_EDGE, strokeWidth: 2 }));
+                g.add(_line({ points: [tx - W * 0.107, tyBar, tx + W * 0.107, tyBar], stroke: C_EDGE, strokeWidth: 2 }));
                 g.add(_line({ points: [tx, tyBar, tx, H / 2], stroke: C_EDGE, strokeWidth: 2 }));
                 const ax = W * 0.86, ay = H / 2, bx = W * 0.22, by = -H / 2;
                 g.add(_line({ points: [ax, ay, bx, by], stroke: C_EDGE, strokeWidth: 1.8 }));
@@ -1229,6 +1773,37 @@ export class Ac20PneumaticSystem extends BaseComponent {
             ]);
         }
 
+        // 26/27 交点 → 14 / 15 的气动控制口：阀体换位时管端动态伸缩
+        [['pipeJto14', 'v14', 'v14Pilot'], ['pipeJto15', 'v15', 'v15Pilot']].forEach(([pk, vk, gk]) => {
+            const node = this['_' + pk], base = G[pk], anchor = G[gk], box = G[vk];
+            if (!node || !base || !anchor || !box) return;
+            const up = !!(this._mechSt && this._mechSt[vk] && this._mechSt[vk].up);
+            const dy = up ? 0 : box.h / 2;          // 压到下位 ⇒ 控制口下移 32.5（内框高度 = 外框 h）
+            const q = base.slice();
+            q[q.length - 1] = anchor.y + dy;
+            node.points(q);
+        });
+
+        // 29 → 10、30 → 11 的先导管：阀体换阀位时管端跟随（这两只阀旋转 90°，位移体现在 x 方向）
+        [['pipe29to10', 'v10', 'v10Pilot'], ['pipe30to11', 'v11', 'v11Pilot']].forEach(([pk, vk, gk]) => {
+            const node = this['_' + pk], base = G[pk], anchor = G[gk], box = G[vk];
+            if (!node || !base || !anchor || !box) return;
+            const up = !!(this._mechSt && this._mechSt[vk] && this._mechSt[vk].up);
+            const dx = up ? 0 : box.w / 2;              // 压到下位 ⇒ 控制口沿 x 右移一格（内框高度 = 外框宽度）
+            const q = base.slice();
+            q[q.length - 2] = anchor.x + dx;
+            node.points(q);
+        });
+
+        // 91 → 37 的下端先导管：37 换阀位（shiftUp 的阀体上移一格）时管端跟随、动态伸缩
+        if (this._pipe91to37 && G.v37Pilot && G.pipe91to37) {
+            const up37 = !!(this._mechSt && this._mechSt.v37 && this._mechSt.v37.up);
+            const dy37 = up37 ? 0 : -G.v37.h / 2;
+            const q = G.pipe91to37.slice();
+            q[q.length - 1] = G.v37Pilot.y + dy37;
+            this._pipe91to37.points(q);
+        }
+
         // 102 的下端先导管：102 在上位（阀体下移一格）时管子同步缩短、先导口跟随
         if (this._pipe102pilot && G.v102Pilot && G.pipe102pilot) {
             const up102 = !!(this._mechSt && this._mechSt.v102 && this._mechSt.v102.up);
@@ -1254,8 +1829,61 @@ export class Ac20PneumaticSystem extends BaseComponent {
             const st = (this._mechSt && this._mechSt[v.key]) || {};
             // 每只阀的先导口按各自的 pilotKey 判气（原先都取 102 的先导气，导致 38 悬空也显示有气）
             const pilotOn = v.pilot && v.pilotKey ? this._airTest(v.pilotKey) : false;
-            this._mechVert(g, G[v.geo], st.up, st.pressed, { ...v, pilotOn });
+            if (v.key === 'v55') {
+                // 55 号阀：由转动杆连续压动（0 = 松开原位，1 = 压到底平移一格）
+                const fr = (typeof this._v55Frac === 'number') ? this._v55Frac : 0;
+                this._mechVert(g, G[v.geo], fr > 0.5, st.pressed, { ...v, pilotOn, shiftFrac: fr });
+            } else if (v.key === 'v56') {
+                // 56 号阀：镜像 —— 压入时向**右**平移（shiftFrac 取负号）
+                const fr = (typeof this._v56Frac === 'number') ? this._v56Frac : 0;
+                this._mechVert(g, G[v.geo], fr > 0.5, st.pressed, { ...v, pilotOn, shiftFrac: fr });
+            } else {
+                this._mechVert(g, G[v.geo], st.up, st.pressed, { ...v, pilotOn });
+            }
         });
+
+        // ①b 55 / 56 号阀的自定义格内符号（屏幕坐标，随阀体一起平移）
+        if (G.v55) {
+            const V = G.v55, fr = (typeof this._v55Frac === 'number') ? this._v55Frac : 0;
+            const x0 = V.x - 32.5 * fr, y0 = V.y, W = V.w, H = V.h, cw = W / 2;
+            const E = '#1b2430';
+            const arrow = (ax0, ay0, ax1, ay1) => {
+                g.add(_line({ points: [ax0, ay0, ax1, ay1], stroke: E, strokeWidth: 1.8 }));
+                const ang = Math.atan2(ay1 - ay0, ax1 - ax0);
+                const hl = 8, hw2 = 4;
+                const hx = ax1 - hl * Math.cos(ang), hy = ay1 - hl * Math.sin(ang);
+                const nx = -Math.sin(ang), ny = Math.cos(ang);
+                g.add(_line({
+                    points: [hx + nx * hw2, hy + ny * hw2, ax1, ay1, hx - nx * hw2, hy - ny * hw2],
+                    stroke: E, strokeWidth: 1.8, lineJoin: 'round',
+                }));
+            };
+            const teeTop = (px, yy = y0) => {   // 上边缘接口的 T 型截止
+                g.add(_line({ points: [px - 5, yy + 7, px + 5, yy + 7], stroke: E, strokeWidth: 1.9 }));
+                g.add(_line({ points: [px, yy, px, yy + 7], stroke: E, strokeWidth: 1.9 }));
+            };
+            const teeBot = (px, yy = y0) => {   // 下边缘接口的 T 型截止
+                g.add(_line({ points: [px - 5, yy + H - 7, px + 5, yy + H - 7], stroke: E, strokeWidth: 1.9 }));
+                g.add(_line({ points: [px, yy + H - 7, px, yy + H], stroke: E, strokeWidth: 1.9 }));
+            };
+            // 左阀位（左格）：上边缘 1/3 → 下边缘 2/3 的箭头；上边缘 2/3 处 T 型截止
+            arrow(x0 + cw / 3, y0 + 1, x0 + (cw * 2) / 3, y0 + H - 1);
+            teeBot(x0 + cw / 3);                                  // 左下（下边缘 1/3）T 型截止
+            // 右阀位（右格）：下边缘 2/3 处 T 型截止；下边缘 1/3 → 上边缘 1/3 的箭头
+            teeBot(x0 + cw + (cw * 2) / 3);
+            arrow(x0 + cw + cw / 3, y0 + H - 1, x0 + cw + cw / 3, y0 + 1);
+
+            // 56 号阀：与 55 完全镜像（左右格互换、T 与箭头位置镜像）
+            if (G.v56) {
+                const V6 = G.v56, b6 = V6.x + 32.5 * (typeof this._v56Frac === 'number' ? this._v56Frac : 0), c6 = V6.y;
+                // 左格（镜像自 55 右格）：下边缘 1/3 处 T；下边缘 2/3 → 上边缘 2/3 箭头
+                teeBot(b6 + cw / 3, c6);
+                arrow(b6 + (cw * 2) / 3, c6 + H - 1, b6 + (cw * 2) / 3, c6 + 1);
+                // 右格（镜像自 55 左格）：上边缘 1/3 处 T；上边缘 2/3 → 下边缘 1/3 箭头
+                teeBot(b6 + cw + (cw * 2) / 3, c6);               // 右下（下边缘 2/3）T 型截止
+                arrow(b6 + cw + (cw * 2) / 3, c6 + 1, b6 + cw + cw / 3, c6 + H - 1);
+            }
+        }
     }
 
     /**
@@ -1451,15 +2079,22 @@ export class Ac20PneumaticSystem extends BaseComponent {
                 x: b.x + b.w / 2, y: b.y + b.h / 2, rotation: opt.rot, listening: false,
             });
             g.add(host);
-            this._mechVert(host, { x: -b.h / 2, y: -b.w / 2, w: b.h, h: b.w }, up, pressed, { ...opt, rot: 0 });
+            const a90 = Math.abs(opt.rot) % 180 === 90;
+            const inner = a90
+                ? { x: -b.h / 2, y: -b.w / 2, w: b.h, h: b.w }
+                : { x: -b.w / 2, y: -b.h / 2, w: b.w, h: b.h };   // 180°：尺寸不变，整体翻转
+            this._mechVert(host, inner, up, pressed, { ...opt, rot: 0 });
             return host;
         }
         const { x, w, h } = b;
         const on = !!up;                                   // true = 上位（按住时）
         // 阀体位移：shiftUp 的阀（25）在「先导有气」时**上移**一格；其余阀在上位时下移一格
-        const dy = (opt && opt.shiftUp)
-            ? (on ? 0 : -h / 2)
-            : ((on && !(opt && opt.noShift)) ? h / 2 : 0);
+        const frac = (opt && typeof opt.shiftFrac === 'number') ? opt.shiftFrac : null;
+        const dy = (frac !== null)
+            ? (h / 2) * frac                                     // 连续位移（0 = 原位，1 = 平移一格）
+            : ((opt && opt.shiftUp)
+                ? (on ? 0 : -h / 2)
+                : ((on && !(opt && opt.noShift)) ? h / 2 : 0));
         const yBase = b.y;                                       // 安装基准（先导口不动，保证接管对位）
         const y = b.y + dy;
         const mid = y + h / 2;
@@ -1480,7 +2115,9 @@ export class Ac20PneumaticSystem extends BaseComponent {
         // ②' 25 号阀专用格内符号：**右边是入口**
         //    上阀位：右下入口 T 型截止 + 左上出口→右上入口 箭头 + 右上入口外面三角形（通大气）
         //    下阀位：右上入口 T 型截止 + 右下入口→左上出口 箭头
-        if (opt && opt.cells25) {
+        if (opt && opt.plainCells) {
+            // 格内符号由调用方自绘（屏幕坐标），这里只画阀体与工作格底色
+        } else if (opt && opt.cells25) {
             const teeR = (py) => {                                  // 封住右边缘接口的 T 型
                 const bx = x + w - 7;
                 g.add(_line({ points: [bx, py - 5, bx, py + 5], stroke: C_EDGE, strokeWidth: 1.9 }));
@@ -1551,7 +2188,14 @@ export class Ac20PneumaticSystem extends BaseComponent {
         }
         }   // end: 25 号阀以外的常规格内符号
 
-        if (opt && opt.topSpring) {
+        if (opt && opt.mechEnd) {
+            // 机械控制端：两根距离很近的竖线汇聚到尾部小圆（参照 115 号阀机械端）
+            const cx0 = x + w / 2, gap = w / 16, lead = 16;
+            const ty = y - lead;
+            g.add(_line({ points: [cx0 - gap, y, cx0 - gap, ty, cx0, ty - 5], stroke: C_EDGE, strokeWidth: 1.8, lineJoin: 'round' }));
+            g.add(_line({ points: [cx0 + gap, y, cx0 + gap, ty, cx0, ty - 5], stroke: C_EDGE, strokeWidth: 1.8, lineJoin: 'round' }));
+            g.add(_circle({ x: cx0, y: ty - 9, radius: 3.6, fill: 'rgba(0,0,0,0)', stroke: C_EDGE, strokeWidth: 1.6 }));
+        } else if (opt && opt.topSpring) {
             // ⑤' 顶部改成回位弹簧（竖立、向上）
             const cx0 = x + w / 2, nSeg = 6, len = 18;
             const pts = [cx0, y];
@@ -1803,19 +2447,19 @@ export class Ac20PneumaticSystem extends BaseComponent {
         });
         return tipX;
     }
-    _reduceValve(s, cx, cy, w = 42, h = 42, dir = 1, fb = 67) {
+    _reduceValve(s, cx, cy, w = 42, h = 42, dir = 1, fb = 67, flow = dir) {
         const L = cx - w / 2, T = cy - h / 2, R = cx + w / 2, B = cy + h / 2;
         // 阀体（方框）
         s.add(_rect({ x: L, y: T, width: w, height: h, fill: '#ffffff', stroke: C_EDGE, strokeWidth: 2 }));
 
         // 阀座竖线 + 主流箭头（dir>0 朝右，dir<0 朝左）
-        const sx = dir > 0 ? cx - 9 : cx + 9;
-        const tipX = dir > 0 ? R : L;
-        const tailX = tipX - dir * 6;
+        const sx = dir > 0 ? cx - 9 : cx + 9;          // 阀座位置（dir<0 ⇒ 镜像）
+        const tipX = flow > 0 ? R : L;                  // 主流方向（flow 可独立指定）
+        const ahTip = sx + flow * 6;                    // 箭头尖端：底边贴住阀座竖线
         s.add(_line({ points: [sx, cy - 8, sx, cy + 8], stroke: C_EDGE, strokeWidth: 1.8 }));
         s.add(_line({ points: [sx, cy, tipX, cy], stroke: C_EDGE, strokeWidth: 1.8 }));
         s.add(_line({
-            points: [tailX, cy - 4, tipX, cy, tailX, cy + 4],
+            points: [sx, cy - 4, ahTip, cy, sx, cy + 4],
             closed: true, fill: C_EDGE, stroke: C_EDGE, strokeWidth: 0.8,
         }));
         s.add(_line({
@@ -1951,11 +2595,94 @@ export class Ac20PneumaticSystem extends BaseComponent {
         return on;
     }
 
+    /** 直接设定选择阀阀位（on = 上位）：供「起动系统」等程序化设定 */
+    setSelector(key, on) {
+        const want = !!on;
+        if (this._v5State && this._v5State[key] === want) return want;
+        this._applyFiveWay(key, want);
+        this._syncSelector(key);
+        this._redraw();
+        return want;
+    }
+
     /** 100 号阀（兼容旧接口） */
     toggle100() { return this.toggleSelector('V5B'); }
 
     /** 100 号阀当前是否在「机旁」位 */
     isLocal100() { return !!(this._v5State && this._v5State.V5B); }
+
+    // ── 换向车钟（集控台操纵手柄右侧）：三档 倒车 / 停车 / 正车 ──────────────
+    /** 直接设定档位：'ASTERN' | 'STOP' | 'AHEAD' */
+    setEcRev(pos) {
+        const ORDER = ['ASTERN', 'STOP', 'AHEAD'];
+        const i = Math.max(0, ORDER.indexOf(pos));
+        this._ecRevPos = ORDER[i];
+        const E = this._geo && this._geo.ecRev;
+        if (E && this._ecRevG) this._ecRevG.rotation((i - 1) * E.aStep);   // −40 / 0 / +40
+        this._redraw();
+        return this._ecRevPos;
+    }
+
+    /** 换向车钟步进一档（dir > 0 往正车，dir < 0 往倒车），到端点不循环 */
+    stepEcRev(dir = 1) {
+        const ORDER = ['ASTERN', 'STOP', 'AHEAD'];
+        const i = Math.max(0, ORDER.indexOf(this._ecRevPos || 'STOP'));
+        const nx = Math.max(0, Math.min(ORDER.length - 1, i + (dir > 0 ? 1 : -1)));
+        return this.setEcRev(ORDER[nx]);
+    }
+
+    /** 燃油泵换向凸轮执行气缸两腔进气：右腔有气 ⇒ 活塞向左（正车）；左腔有气 ⇒ 活塞向右（倒车） */
+    setFpAir(left, right) {
+        this._fpAirL = !!left;
+        this._fpAirR = !!right;
+        return { left: this._fpAirL, right: this._fpAirR };
+    }
+
+    /** 换向车钟当前档位 */
+    getEcRev() { return this._ecRevPos || 'STOP'; }
+
+    /**
+     * 程序化设定**集控台主机操纵手柄**角度（deg）：按区吸附并执行动作（与拖动松手同一套逻辑）。
+     *   deg ≤ −50 ⇒ 停车位；−50…−40 ⇒ 起动位（`startLever` 置位、必要时起动主机）；> −40 ⇒ 调速区
+     */
+    setEctel(deg) {
+        const T = this._geo && this._geo.ectel;
+        if (!T) return null;
+        const a = Math.max(T.a0, Math.min(T.a1, Number(deg) || 0));
+        let target = a;
+        if (a <= -50) target = T.aStop;
+        else if (a <= -40) target = T.aStart;
+        this._ectelAngle = target;
+        if (this._ectelG) this._ectelG.rotation(target);
+        this._applyEcrFromHandle(target);
+        const M = this.model;
+        if (target === T.aStart && M && M.startEngine && !M.running && !M.starting) M.startEngine(false);
+        this._redraw();
+        return target;
+    }
+
+    /** 集控台手柄当前所在区：'STOP' | 'START' | 'RUN' */
+    getEctelZone() {
+        const T = this._geo && this._geo.ectel;
+        if (!T) return null;
+        const a = Number(this._ectelAngle);
+        if (a <= -50) return 'STOP';
+        if (a <= -40) return 'START';
+        return 'RUN';
+    }
+
+    /** 慢转选择转换开关（84 号阀左侧）：'NORMAL' 正常 / 'SLOW' 慢转
+     *  打到慢转 ⇒ 28 号慢转电磁阀得电（阀位切换 + 线圈变红） */
+    setSlowKnob(pos) {
+        this._knobSlow = (pos === 'SLOW') ? 'SLOW' : 'NORMAL';
+        if (this._knobSlowG) this._knobSlowG.rotation(this._knobSlow === 'SLOW' ? 45 : -45);
+        this._slowT = 0;                 // 重新计时（线圈由 tick 按 27 号阀阀位驱动）
+        this._slowDone = false;
+        this._redraw();
+        return this._knobSlow;
+    }
+    toggleSlowKnob() { return this.setSlowKnob(this._knobSlow === 'SLOW' ? 'NORMAL' : 'SLOW'); }
+    getSlowKnob() { return this._knobSlow || 'NORMAL'; }
 
 
 
@@ -2019,10 +2746,10 @@ export class Ac20PneumaticSystem extends BaseComponent {
         };
 
         // ④ 左格 / ⑤ 右格（镜像）
-        tee(X(0.125), w * 0.055);
+        tee(X(0.125), w * 0.037);
         arrow(X(0.250), Y(1) - iy, X(0.125), Y(0) + iy);
         arrow(X(0.375), Y(0) + iy, X(0.375), Y(1) - iy);
-        tee(X(0.875), w * 0.055);
+        tee(X(0.875), w * 0.037);
         arrow(X(0.750), Y(1) - iy, X(0.875), Y(0) + iy);
         arrow(X(0.625), Y(0) + iy, X(0.625), Y(1) - iy);
 
@@ -2194,13 +2921,48 @@ export class Ac20PneumaticSystem extends BaseComponent {
     toggleAirSupply() { return this.setAirSupply(!this._airSupply); }
     /** 按状态刷新气源模块外观：有气＝淡蓝 + 3.0，无气＝浅灰 + 0 */
     /** 空气分配器：主体 + 梯形顶 + 吊环 + 三接口短线 + 凸轮轴滚轮（虚线指向） */
+    /** 空气分配器滚轮：位置随换向凸轮活塞连续移动（不突变） */
+    _updateAdRoller() {
+        const G = this._geo;
+        if (!this._adRollerNode || !G.airdist || !G.adRoller) return;
+        const A = G.airdist, R = G.adRoller;
+        const cx = A.x + A.w / 2;
+        const pos = (typeof this._adcPos === 'number') ? this._adcPos : 0;
+        const rcx = cx + R.dx * (1 - 2 * pos);
+        const rcy = A.y + R.dy;
+        const rx = rcx - R.w / 2, ry = rcy - R.h / 2;
+        this._adRollerNode.position({ x: rx, y: ry });
+        if (this._adRollerLines) {
+            this._adRollerLines.forEach((ln, i) => {
+                const yy = ry + (R.h * (i + 1)) / 4;
+                ln.points([rx, yy, rx + R.w, yy]);
+            });
+        }
+        if (this._adRollerLabel) {
+            this._adRollerLabel.position({ x: rcx + R.w / 2 + 5, y: rcy - 7 });
+            const tt = (pos > 0.5) ? '倒车' : '正车';
+            if (this._adRollerLabel.text() !== tt) this._adRollerLabel.text(tt);
+        }
+        const sx = cx, sy = A.y + A.h;
+        if (this._adDash) this._adDash.points([sx, sy, rcx, ry]);
+        if (this._adArrow) {
+            const ang = Math.atan2(ry - sy, rcx - sx);
+            const hl = 7, hw = 4;
+            const hx = rcx - hl * Math.cos(ang), hy = ry - hl * Math.sin(ang);
+            const nx = -Math.sin(ang), ny = Math.cos(ang);
+            this._adArrow.points([hx + nx * hw, hy + ny * hw, rcx, ry, hx - nx * hw, hy - ny * hw]);
+        }
+    }
+
     _drawAirDist() {
         const G = this._geo, g = this._adGroup;
         if (!g || !G.airdist) return;
         g.destroyChildren();
         const A = G.airdist, P = G.adPorts, R = G.adRoller;
         const on = this._airTest('v117Out');                 // 控制口有气 ⇒ 整体淡蓝
-        const astern = !!(this.model && this.model.localMan && this.model.localMan.dir === 'ASTERN');
+        const astern = (G.adCam && typeof this._adcPos === 'number')
+            ? (this._adcPos > 0.5)
+            : !!(this.model && this.model.localMan && this.model.localMan.dir === 'ASTERN');
         const FILL = on ? '#cfe8fb' : '#ffffff';
         const E = '#1b2430';
         const { x, y, w, h } = A;
@@ -2219,37 +2981,223 @@ export class Ac20PneumaticSystem extends BaseComponent {
 
         // ④ 三个接口自身的管路已删除（只用外部管路，接口位置见 G.adPorts）
 
-        // ⑤ 凸轮轴滚轮：正车在右、倒车对称到左；虚线由主体底部指向滚轮
-        const rcx = cx + (astern ? -R.dx : R.dx), rcy = y + h + R.dy - h;
+        // ⑤ 凸轮轴滚轮：位置与换向凸轮的活塞连续同步（正车在右、倒车在左）
+        const pos0 = (typeof this._adcPos === 'number') ? this._adcPos : (astern ? 1 : 0);
+        const rcx = cx + R.dx * (1 - 2 * pos0), rcy = y + R.dy;
         const rx = rcx - R.w / 2, ry = rcy - R.h / 2;
-        g.add(_rect({ x: rx, y: ry, width: R.w, height: R.h, fill: '#ffffff', stroke: E, strokeWidth: 2.2, cornerRadius: 2 }));
+        this._adRollerNode = _rect({ x: rx, y: ry, width: R.w, height: R.h, fill: '#ffffff', stroke: E, strokeWidth: 2.2, cornerRadius: 2 });
+        g.add(this._adRollerNode);
+        this._adRollerLines = [];
         for (let i = 1; i <= 3; i++) {
             const yy = ry + (R.h * i) / 4;
-            g.add(_line({ points: [rx, yy, rx + R.w, yy], stroke: E, strokeWidth: 2 }));
+            const ln = _line({ points: [rx, yy, rx + R.w, yy], stroke: E, strokeWidth: 2 });
+            this._adRollerLines.push(ln);
+            g.add(ln);
         }
         // 滚轮右侧标注：正车 / 倒车（随换向变化）
-        g.add(_text({
+        this._adRollerLabel = _text({
             x: rcx + R.w / 2 + 5, y: rcy - 7, width: 30,
             fontSize: 11, fontStyle: 'bold', fill: '#10222b',
-            text: astern ? '倒车' : '正车',
-        }));
+            text: (pos0 > 0.5) ? '倒车' : '正车',
+        });
+        g.add(this._adRollerLabel);
 
         // 虚线 + 箭头
         const sx = cx, sy = y + h;          // 主体底部中间
         const ex = rcx, ey = ry;            // 滚轮上边中间
-        g.add(_line({
+        this._adDash = _line({
             points: [sx, sy, ex, ey], stroke: E, strokeWidth: 2, dash: [6, 5], lineCap: 'round',
-        }));
+        });
+        g.add(this._adDash);
         {
             const ang = Math.atan2(ey - sy, ex - sx);
             const hl = 7, hw = 4;
             const hx = ex - hl * Math.cos(ang), hy = ey - hl * Math.sin(ang);
             const nx = -Math.sin(ang), ny = Math.cos(ang);
-            g.add(_line({
+            this._adArrow = _line({
                 points: [hx + nx * hw, hy + ny * hw, ex, ey, hx - nx * hw, hy - ny * hw],
                 stroke: E, strokeWidth: 2, lineJoin: 'round',
-            }));
+            });
+            g.add(this._adArrow);
         }
+    }
+
+    /** 高压油泵：静态外形 */
+    _drawPumpStatic(s) {
+        const G = this._geo;
+        const P = G.pump, { x, y, w } = P;
+        const k = w / 80;                                  // 以 80 宽为基准等比缩放
+        const X = (v) => x + v * k, Y = (v) => y + v * k;
+        const D = '#111111';
+        // 主体
+        s.add(_rect({ x: X(5), y: Y(41), width: 70 * k, height: 100 * k, fill: '#ffffff', stroke: D, strokeWidth: 2.4 }));
+        // 细颈
+        s.add(_line({ points: [X(25), Y(25), X(25), Y(41)], stroke: D, strokeWidth: 2.4 }));
+        s.add(_line({ points: [X(55), Y(25), X(55), Y(41)], stroke: D, strokeWidth: 2.4 }));
+        // 顶部卸油阀控制口：小矩形，其内部上边附着一个倒三角（▽）
+        s.add(_rect({ x: X(28), y: Y(0), width: 24 * k, height: 16 * k, fill: '#ffffff', stroke: D, strokeWidth: 2.4 }));
+        s.add(_line({
+            points: [X(34), Y(2), X(46), Y(2), X(40), Y(10)],
+            closed: true, fill: '#ffffff', stroke: D, strokeWidth: 2.2, lineJoin: 'round',
+        }));
+        // 头部
+        s.add(_rect({ x: X(18), y: Y(16), width: 44 * k, height: 9 * k, fill: '#ffffff', stroke: D, strokeWidth: 2.4 }));
+        // 左侧两条拉杆
+        s.add(_line({ points: [X(-18), Y(70), X(5), Y(70)], stroke: D, strokeWidth: 2.4 }));
+        // 齿条定位条
+        s.add(_rect({ x: X(10), y: Y(118), width: 60 * k, height: 10 * k, fill: '#ffffff', stroke: D, strokeWidth: 2 }));
+        // 集控台主机操纵手柄：扇形底色 + 三区色带 + 区名
+        if (G.ectel) {
+            const T = G.ectel, D4 = '#111111';
+            // 深灰底盘（整扇）
+            s.add(new Konva.Wedge({
+                x: T.cx, y: T.cy, radius: T.r, angle: T.a1 - T.a0, rotation: T.a0 - 90,
+                fill: '#6e6e6e', stroke: D4, strokeWidth: 2.4,
+            }));
+            // 三区色带（环形）
+            [[T.a0, -50, '#f08020'], [-50, -40, '#2eb872'], [-40, T.a1, '#ffc000']].forEach(([a, b2, col]) => {
+                s.add(new Konva.Wedge({
+                    x: T.cx, y: T.cy, radius: T.r, innerRadius: T.ri, angle: b2 - a, rotation: a - 90,
+                    fill: col, stroke: D4, strokeWidth: 2,
+                }));
+            });
+            // 区名
+            this._cap(s, T.cx - 110, T.cy - 47, 50, '停车', 11, '#10222b', true);
+            this._cap(s, T.cx - 87, T.cy - 78, 50, '起动', 11, '#10222b', true);
+            this._cap(s, T.cx - 32, T.cy - 98, 70, '调速区', 11, '#10222b', true);
+        }
+        // 慢转选择转换开关（84 号阀左侧）：白色外框 + 黑色圆面 + 档位名
+        if (G.knobSlow) {
+            const K = G.knobSlow;
+            s.add(_circle({ x: K.cx, y: K.cy, radius: K.R, fill: '#ffffff', stroke: '#9aa0a0', strokeWidth: 1.2 }));
+            s.add(_circle({ x: K.cx, y: K.cy, radius: K.R - 7, fill: '#141414', stroke: '#000000', strokeWidth: 1 }));
+            this._cap(s, K.cx - 66, K.cy - 44, 54, '正常', 12, '#10222b', true);   // 左上（左 45°）
+            this._cap(s, K.cx + 12, K.cy - 44, 54, '慢转', 12, '#10222b', true);   // 右上（右 45°）
+        }
+
+        // 换向车钟：圆顶（上半圆）+ 颈圈 + 阀体 + 三个档位名（档位虚线、接口横线不画）
+        if (G.ecRev) {
+            const E = G.ecRev, D5 = '#111111';
+            s.add(new Konva.Wedge({
+                x: E.cx, y: E.domeY, radius: E.r, angle: 180, rotation: 180,
+                fill: '#ffffff', stroke: D5, strokeWidth: 3,
+            }));
+            s.add(_rect({
+                x: E.cx - E.r, y: E.collarY, width: E.r * 2, height: E.collarH,
+                fill: '#ffffff', stroke: D5, strokeWidth: 3,
+            }));
+            s.add(_rect({
+                x: E.bodyX, y: E.bodyY, width: E.bodyW, height: E.bodyH,
+                fill: '#ffffff', stroke: D5, strokeWidth: 3,
+            }));
+            const L = E.lab || {};
+            if (L.stop) this._cap(s, L.stop.x, L.stop.y, L.stop.w, '停车', 12, '#10222b', true);
+            if (L.ast) this._cap(s, L.ast.x, L.ast.y, L.ast.w, '倒车', 12, '#10222b', true);
+            if (L.ahd) this._cap(s, L.ahd.x, L.ahd.y, L.ahd.w, '正车', 12, '#10222b', true);
+        }
+        // 柴油机气缸（静态：缸筒三边 + 曲轴中心线）
+        if (G.cyl) {
+            const C = G.cyl, D3 = '#111111';
+            s.add(_line({ points: [C.x, C.y + C.h, C.x, C.y, C.x + C.w, C.y, C.x + C.w, C.y + C.h], stroke: D3, strokeWidth: 3, lineJoin: 'round' }));
+        }
+        // 泵右侧标注
+        this._cap(s, G.pumpLabel.x, G.pumpLabel.y, G.pumpLabel.w, '高压油泵', 15, '#10222b', true);
+        // ── 泵下方 5 个组件 ──
+        {
+            const E = G.pumpExt;
+            const D2 = '#111111';
+            // 杠杆下端小圆（上端圆点与杆身、调油量拉杆为动态，随油门开度伸缩）
+            s.add(_circle({ x: E.lever.x1, y: E.lever.y1, radius: E.lever.r1, fill: '#ffffff', stroke: D2, strokeWidth: 2.2 }));
+            // 电动执行器
+            s.add(_rect({ x: E.act.x, y: E.act.y, width: E.act.w, height: E.act.h, fill: '#ffffff', stroke: D2, strokeWidth: 2.4 }));
+            this._cap(s, E.act.x - 6, E.act.y + E.act.h + 3, E.act.w + 12, '电动执行器', 11.5, '#10222b');
+            // 遥控 / 机旁按钮
+            s.add(_rect({ x: E.remote.x, y: E.remote.y, width: E.remote.w, height: E.remote.h, fill: '#ffffff', stroke: D2, strokeWidth: 2.4 }));
+            s.add(_rect({ x: E.local.x, y: E.local.y, width: E.local.w, height: E.local.h, fill: '#ffffff', stroke: D2, strokeWidth: 2.4 }));
+            this._cap(s, E.remote.x, E.remote.y + E.remote.h + 3, E.remote.w, '遥控', 11.5, '#10222b');
+            this._cap(s, E.local.x, E.local.y + E.local.h + 3, E.local.w, '机旁', 11.5, '#10222b');
+            // 调油手轮（圆）
+            s.add(_circle({ x: E.wheel.cx, y: E.wheel.cy, radius: E.wheel.r, fill: '#ffffff', stroke: D2, strokeWidth: 2.6 }));
+            this._cap(s, E.wheel.cx - 40, E.wheel.cy + E.wheel.r + 4, 80, '调油手轮', 11.5, '#10222b');
+        }
+        // 右侧喷油量柱
+        s.add(_rect({ x: X(82), y: Y(41), width: 12 * k, height: 100 * k, fill: '#ffffff', stroke: '#cc2222', strokeWidth: 2 }));
+    }
+
+    /** 高压油泵动态元素 */
+    _createPumpDynamic(d) {
+        const P = this._geo.pump;
+        if (!P) return;
+        const { x, y } = P;
+        const k = P.w / 80;
+        this._pumpRackVal = 0;                     // 齿条刻度初始 0
+        this._pumpAirFill = _rect({
+            x: x + 28 * k, y: y + 0 * k, width: 24 * k, height: 16 * k,
+            fill: 'rgba(0,0,0,0)', strokeEnabled: false,
+        });
+        this._pumpRack = _rect({ x: x + 12 * k, y: y + 118 * k, width: 8 * k, height: 10 * k, fill: '#ee1111', strokeEnabled: false });
+        this._pumpFill = _rect({ x: x + 84 * k, y: y + 141 * k, width: 8 * k, height: 0, fill: '#ee1111', strokeEnabled: false });
+        this._pumpPct = _text({ x: x + 2 * k, y: y + 104 * k, width: 76 * k, align: 'center', fontSize: 11, fontStyle: 'bold', fill: '#ee1111', text: '0%' });
+        d.add(this._pumpRack); d.add(this._pumpFill); d.add(this._pumpPct); d.add(this._pumpAirFill);
+        this._syncPump();
+    }
+
+    /** 刷新：卸油阀有气 ⇒ **实际喷油量**归 0（不燃烧），但**刻度仍按当前油量给定显示** */
+    _syncPump() {
+        const P = this._geo.pump;
+        if (!P || !this._pumpRack) return;
+        const rack = Math.max(0, Math.min(100, this._pumpRackVal == null ? 0 : this._pumpRackVal));
+        const air = this._airTest('pumpAir');
+        // **泵顶泄油阀（泄压口）只要有气 ⇒ 实际喷油量一律为 0**（与油门刻度大小无关、与是否已发火无关）
+        // **停车电磁阀 84 得电（有气）⇒ 同样一律断油**
+        const stop84 = this._airTest('v84Out');
+        this._pumpOut = (stop84 || air) ? 0 : rack;   // 实际喷入气缸的油量（停油时 0，用于燃烧判定）
+        const out = this._pumpOut;
+        const { x, y, w } = P;
+        const k = w / 80;
+        this._pumpRack.x(x + (12 + ((60 - 8) * rack) / 100) * k);
+        // 刻度文字：始终显示齿条给定的油量（停油时也是该值）
+        this._pumpPct.text(rack.toFixed(0) + '%');
+        // 右侧填充柱：显示**实际喷油量** —— 卸油阀有气（停油）时为 0
+        this._pumpFill.y(y + (141 - out) * k);
+        this._pumpFill.height(out * k);
+        if (this._pumpAirFill) this._pumpAirFill.fill(air ? '#3fa3e8' : 'rgba(0,0,0,0)');
+    }
+
+    /** P 压紧手轮平滑转动（rodPos 由模型自动跟随），到位后回调 */
+    _animateImpact(target, done) {
+        const M = this.model;
+        if (!M || !M.setImpactAngle) return;
+        const from = Number(M.localMan.pAngle) || 135;
+        const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        const dur = 900;
+        const step = () => {
+            const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+            const k = Math.min(1, (now - t0) / dur);
+            M.setImpactAngle(from + (target - from) * k);
+            if (k < 1) {
+                if (typeof requestAnimationFrame === 'function') requestAnimationFrame(step);
+            } else {
+                M.setImpactAngle(target);
+                if (typeof done === 'function') done();
+            }
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(step);
+        else { M.setImpactAngle(target); if (typeof done === 'function') done(); }
+    }
+
+    /** 调油量齿条路径：从 x0 到 x1、以 y 为中线的方波齿 */
+    _rackPoints(x0, x1, y, amp = 2.5, step = 5) {
+        const pts = [];
+        if (x1 - x0 < 4) return [x0, y, x1, y];
+        let up = true;
+        for (let x = x0; x < x1 - 0.5; x += step) {
+            const xe = Math.min(x + step, x1);
+            const yy = y + (up ? -amp : amp);
+            pts.push(x, yy, xe, yy);
+            up = !up;
+        }
+        return pts;
     }
 
     _syncAirSource() {
@@ -2430,12 +3378,12 @@ export class Ac20PneumaticSystem extends BaseComponent {
         return { ball, triTop, triBot };
     }
 
-    /** 或门阀：上口＝起动指令、下口＝慢转电磁阀 C，出口 → 起动控制阀 V5A */
+    /** 或门阀（85 号阀）：上口＝64 号阀输出（集控室停车信号）、下口＝84 号阀输出 */
     _updateShuttle() {
         const G = this._geo;
         if (!this._svBall) return;
-        const topOn = this._airTest('startCmd');          // 起动指令有气
-        const botOn = this._airTest('abC');               // 慢转电磁阀 C 有输出
+        const topOn = this._airTest('v64Out');            // 上端：64 号阀输出
+        const botOn = this._airTest('v84Out');            // 下端：84 号阀输出
 
         const r = G.sv.w * 0.30;
         const halfW = G.sv.w * 0.44, rise = G.sv.h * 0.28;
@@ -2452,10 +3400,12 @@ export class Ac20PneumaticSystem extends BaseComponent {
         this._svTriTop.fill(topOn ? '#2ecc40' : '#ffffff');
         this._svTriBot.fill(botOn ? '#2ecc40' : '#ffffff');
 
-        // 27 号阀左位：或门阀有气 **或** 33 号阀来气管路有气（33 下位出口有气）
-        const out = topOn || botOn || this._airTest('v33Out');
+        // 27 号阀**只由左端气压控制口的压力**驱动。接在该控制口上的管路有两根：
+        //   · 33 号阀输出（v33Out）
+        //   · 26 号阀气控口来气（v26Pilot，与 33 输出同一路）
+        // 两根都没气 ⇒ 27 工作在**右位**（弹簧侧）；慢转电磁阀（28）得电只切换 28 自己的阀位，不影响 27
+        const out = this._airTest('v33Out') || this._airTest('v26Pilot');
         if (this._v5State && this._v5State.V5A !== out) this._applyFiveWay('V5A', out);
-        if (this._aPipe) this._aPipe.stroke(out ? C_PIPE_LP : '#c3ccd4');   // 或门阀出口 → 起动控制阀
         if (this._cPipe) this._cPipe.stroke(botOn ? C_PIPE_LP : '#c3ccd4'); // C → 慢转控制阀
         // 100 号阀（V5B）已改为人工选择阀（机旁 / 遥控），不再由或门阀自动驱动
         this._redraw();
@@ -2574,14 +3524,44 @@ export class Ac20PneumaticSystem extends BaseComponent {
             const xs = G.sv.x + G.sv.w / 2, ys = G.sv.y + G.sv.h;   // 85 下端入口
             this._pipe84to85 = this._pipe(s, [x84, y84, x84, ys, xs, ys], 3.5, C_PIPE_RED, 'v84Out');
         }
-        // ⑤k 85 号阀右端输出 → 右 20 → 向上 → 向左 → 向上 → 38 号阀下端气动控制接口
+        // ⑤k 85 号阀右端输出 → 右 60 → 一直向上 → （38 号阀下端以下 25 px）→ 向左 → 向上 → 38 下端气动控制口
         if (G.sv && G.v38) {
             const xo = G.sv.x + G.sv.w, yo = G.sv.y + G.sv.h / 2;   // 85 右端输出
-            const xr = xo + 20;                                      // 右 20
-            const yMid = 480;                                        // 中间转折高度
-            const x38 = G.v38.x + G.v38.w / 2, y38 = G.v38.y + G.v38.h + 13;   // 38 下端气动口
-            G.pipe85to38 = [xo, yo, xr, yo, xr, yMid, x38, yMid, x38, y38];
+            const xr = xo + 60;                                      // 右 60
+            const x38 = G.v38.x + G.v38.w / 2;
+            const y38 = G.v38.y + G.v38.h + 13;                      // 38 下端气动口
+            const yLow = G.v38.y + G.v38.h + 25;                     // 38 号阀下端以下 25 px
+            G.pipe85to38 = [xo, yo, xr, yo, xr, yLow, x38, yLow, x38, y38];
             this._pipe85to38 = this._pipe(s, G.pipe85to38, 3.5, C_PIPE_RED, 'v38Pilot');
+        }
+
+        // 0 号控制气源 → 127 号阀输入口（上阀位右下角接口）
+        if (G.pipe127src) this._pipe(s, G.pipe127src, 3.5, C_PIPE_LP, 'v127In');
+
+        // ⑤n 高压油泵上端 → 上 20 → 向右 → 向下接 128 号阀上端输出口
+        if (G.pump && G.sv128) {
+            const px = G.pump.x + (G.pump.w / 80) * 40;          // 泵顶中心
+            const py = G.pump.y;
+            const cx128 = G.sv128.x + G.sv128.w / 2, cy128 = G.sv128.y + G.sv128.h / 2;
+            const x128Top = cx128, y128Top = cy128 - G.sv128.w / 2;   // 旋转后上端输出口
+            G.pipePump128 = [px, py, px, py - 20, x128Top, py - 20, x128Top, y128Top];
+            this._pipe(s, G.pipePump128, 3.5, C_PIPE_RED, 'v128Out');   // 停车气路
+        }
+
+        // ⑤m 25 号阀上位左上输出 → 左 25 → 向上 → 向右接 128 号阀左入口
+        if (G.v25 && G.sv128) {
+            const y25 = G.v25.y + 10;                                   // 25 上位左上出口
+            const xL = G.v25.x - 25;
+            const cx128 = G.sv128.x + G.sv128.w / 2, cy128 = G.sv128.y + G.sv128.h / 2;
+            const x128L = cx128 - G.sv128.h / 2;                        // 旋转后左口
+            const x128R = cx128 + G.sv128.h / 2;                        // 旋转后右口
+            G.pipe25to128 = [G.v25.x, y25, xL, y25, xL, cy128, x128L, cy128];
+            this._pipe(s, G.pipe25to128, 3.5, C_PIPE_RED, 'v23Out');   // 停车气路
+            // 127 上位左上输出 → 向左水平接入 128 右入口
+            const x127L = G.v127.x - G.v127.h / 2;                      // 旋转 90° 后的左缘
+            const y127In = G.v127.y + 21 - G.v127.w + G.v127.w / 3;         // 上阀位左边缘 1/3 处
+            G.pipe127to128 = [x127L, y127In, x128R, y127In, x128R, cy128];
+            this._pipe(s, G.pipe127to128, 3.5, C_PIPE_RED, 'v127Out');   // 停车气路
         }
 
         // ⑤l 80 → 86 / 88 / 90，再向上到 87 / 89 / 91（与 84 / 85 对称）
@@ -2592,17 +3572,35 @@ export class Ac20PneumaticSystem extends BaseComponent {
             const xIn = ox + A.w / 3, yIn = A.y + A.h / 2;
             const xOut = ox + (A.w * 2) / 3, yOut = A.y - A.h / 2;
             const xsS = S.x + S.w / 2, ysS = S.y + S.h;
-            this._pipe(s, [132.5, 803.75, xIn, 803.75, xIn, yIn], 3.5, C_PIPE_LP, 'v80Out');
-            this._pipe(s, [xOut, yOut, xOut, ysS, xsS, ysS], 3.5, C_PIPE_RED, kv + 'Out');
+            this._pipe(s, [132.5, 803.75, xIn, 803.75, xIn, yIn], 3.5, C_PIPE_LP, 'v80LowOut');
+            // 86→87 正车信号（紫）／88→89 倒车信号（橙）／90→91 起动信号（绿）
+            const col = kv === 'v90' ? C_PIPE_START : (kv === 'v86' ? C_PIPE_AHEAD : C_PIPE_ASTERN);
+            this._pipe(s, [xOut, yOut, xOut, ysS, xsS, ysS], 3.5, col, kv + 'Out');
         });
+
+        // ⑤p' 64 →（69 号单向延时阀）→ 换向车钟输入（右 30 → 向上 → 向右）
+        if (G.pipe64to69) this._pipe(s, G.pipe64to69, 3.5, C_PIPE_LP, 'v64Out');
+        if (G.throttle69) this._oneWayThrottle(s, G.throttle69);          // 69：复制 104 号阀的画法
+        if (G.pipe69toEcRev) this._pipe(s, G.pipe69toEcRev, 3.5, C_PIPE_LP, 'v69Out');
+        // ⑤q 换向车钟右上（倒车）→ 89 号阀上端；右下（正车）→ 87 号阀上端
+        if (G.pipeEcRevTo89) this._pipe(s, G.pipeEcRevTo89, 3.5, C_PIPE_ASTERN, 'ecRevAsternOut');   // 倒车信号管路
+        if (G.pipeEcRevTo87) this._pipe(s, G.pipeEcRevTo87, 3.5, C_PIPE_AHEAD, 'ecRevAheadOut');   // 正车信号管路
+
+        // ⑤p 63 → 91、64 → 85（下阀位右下 2/3 引出）
+        if (G.pipe63to91) this._pipe(s, G.pipe63to91, 3.5, C_PIPE_START, 'v63Out');   // 起动信号管路
+        if (G.pipe64to85) this._pipe(s, G.pipe64to85, 3.5, C_PIPE_RED, 'v64Out');   // 集控室停车信号（红）
+
+        // ⑤o 80 下阀位右上接口 → 63 / 64 下阀位左下接口
+        if (G.pipe80to63) this._pipe(s, G.pipe80to63, 3.5, C_PIPE_LP, 'v80UpOut');
+        if (G.pipe80to64) this._pipe(s, G.pipe80to64, 3.5, C_PIPE_LP, 'v80UpOut');
 
         // ⑤i 80 号阀（上阀位右下接口）→ 向右、向上引入 84 号阀右阀位左下输入接口
         if (G.v84) {
-            const y0 = 803.75;                                 // 80 号阀上阀位右下接口（与下方向左箭头终点对齐）
+            const y0 = 803.75;                                 // 80 号阀下阀位右下（右边缘 3/4）
             const ox84 = G.v84.x - (3 * G.v84.w) / 4;         // 84 实际绘制基准（_placeThreeWay 偏移 3W/4）
             const x1 = ox84 + G.v84.w / 3;                    // 84 右格下边缘 1/3
             const y1 = G.v84.y + G.v84.h / 2;                  // 84 下沿
-            this._pipe80to84 = this._pipe(s, [132.5, y0, x1, y0, x1, y1], 3.5, C_PIPE_LP, 'v80Out');
+            this._pipe80to84 = this._pipe(s, [132.5, y0, x1, y0, x1, y1], 3.5, C_PIPE_LP, 'v80LowOut');
         }
 
         // ⑤g 空气分配器：输出口 → 1 号气缸起动阀右上控制接口
@@ -2634,7 +3632,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
             const ya = G.v26.y + G.v26.h / 2;                    // 阀体（气控口）中线
             const xd = xr + 65;                                  // 右缘再往右 65 px（转折点固定）
             G.v26Pipes = { xr, ya, xd, yEnd: G.ctrl27.y };
-            this._pipe26pilot = this._pipe(s, [xr, ya, xd, ya, xd, G.ctrl27.y], 3.5, C_PIPE_LP, 'v26Pilot');
+            this._pipe26pilot = this._pipe(s, [xr, ya, xd, ya, xd, G.ctrl27.y], 3.5, C_PIPE_START, 'v26Pilot');   // 33 → 26（起动气路）
         }
 
         // ⑤c 118 号阀（左阀位下边中间）→ 26 号阀（左阀位左上输入接口）
@@ -2678,7 +3676,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
         // ㉖ 38 号阀上阀位左上出口 → 23 号阀右边入口（水平直管）
         if (G.pipe38to23) this._pipe(s, G.pipe38to23, 3.5, C_PIPE_RED, 'v38Out');
         // 33 号阀上阀位左上出口 → 27 号阀左侧气压控制口（终点随 27 阀位平移）
-        if (G.pipe33to27) this._pipe33to27 = this._pipe(s, G.pipe33to27, 3.5, C_PIPE_LP, 'v33Out');
+        if (G.pipe33to27) this._pipe33to27 = this._pipe(s, G.pipe33to27, 3.5, C_PIPE_START, 'v33Out');   // 33 → 27（起动气路）
         // 0 号控制气源 → 115 号阀左阀位·右下接口（入口）
         if (G.pipe115src) this._pipe115src = this._pipe(s, G.pipe115src, 3.5, C_PIPE_LP, 'v115In');
 
@@ -2686,7 +3684,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
         if (G.pipe115to33) this._pipe115to33 = this._pipe(s, G.pipe115to33, 3.5, C_PIPE_LP, 'v115Out');
 
         // 31 号阀上端出口 → 33 号阀下端气压控制口（33 阀体位移时伸缩）
-        if (G.pipe31to33) this._pipe31to33 = this._pipe(s, G.pipe31to33, 3.5, C_PIPE_LP, 'v31Out');
+        if (G.pipe31to33) this._pipe31to33 = this._pipe(s, G.pipe31to33, 3.5, C_PIPE_START, 'v31Out');   // 31 → 33（起动气路）
 
         // ㉕ 23 号阀上端输出 → 25 号阀底部气路控制口
         if (G.pipe23to25) this._pipe23to25 = this._pipe(s, G.pipe23to25, 3.5, C_PIPE_RED, 'v23Out');
@@ -2694,8 +3692,56 @@ export class Ac20PneumaticSystem extends BaseComponent {
         // ㉔ 103→104 管中点 → 向上 → 右接 23 号阀左边入口
         if (G.pipe103to23) this._pipe(s, G.pipe103to23, 3.5, C_PIPE_RED, 'v103Out');
 
+        // ㉗ 10 → 执行气缸右下接口、11 → 左下接口（阀工作于右阀位时才有气）
+        if (G.pipe10toFp) this._pipe(s, G.pipe10toFp, 3.5, C_PIPE_AHEAD, 'v10Out');   // 正车气路（10 → 执行气缸）
+        if (G.pipe11toFp) this._pipe(s, G.pipe11toFp, 3.5, C_PIPE_ASTERN, 'v11Out');   // 倒车气路（11 → 执行气缸）
+
+        // ㉛ 55 / 56 → 50 号阀；50 → 37 号阀
+        if (G.pipe55to50) this._pipe(s, G.pipe55to50, 3.5, C_PIPE_LP, 'v55Out');
+        if (G.pipe56to50) this._pipe(s, G.pipe56to50, 3.5, C_PIPE_LP, 'v56Out');
+        if (G.pipe50to37) this._pipe(s, G.pipe50to37, 3.5, C_PIPE_LP, 'v50Out');
+
+        // ㉚ 55 / 56 的下边缘接口 → 87→29 / 89→30 管道
+        if (G.pipe55to87) this._pipe(s, G.pipe55to87, 3.5, C_PIPE_AHEAD, 'v87Out');   // 正车信号管路
+        if (G.pipe56to89) this._pipe(s, G.pipe56to89, 3.5, C_PIPE_ASTERN, 'v89Out');   // 倒车信号管路
+
+        // ㉙ 26/27 管路交点 → 15 / 14 的气动控制口
+        if (G.pipeJto15) this._pipeJto15 = this._pipe(s, G.pipeJto15, 3.5, C_PIPE_START, 'v26Pilot');   // 33 → 15（起动气路）
+        if (G.pipeJto14) this._pipeJto14 = this._pipe(s, G.pipeJto14, 3.5, C_PIPE_START, 'v26Pilot');   // 33 → 14（起动气路）
+        // 26 / 27 / 14 / 15 管路的交叉点（竖管与「33 → 27」横管交叉处）：实心小圆
+        if (G.pipeJto15) {
+            s.add(_circle({ x: G.pipeJto15[0], y: G.pipeJto15[1], radius: 3.6, fill: '#1b2430', listening: false }));
+        }
+
+        // ㉘ 14 / 15 的进出口管路
+        if (G.pipe10to14) this._pipe(s, G.pipe10to14, 3.5, C_PIPE_AHEAD, 'v10Out');   // 正车气路（10 → 14）
+        if (G.pipe11to15) this._pipe(s, G.pipe11to15, 3.5, C_PIPE_ASTERN, 'v11Out');   // 倒车气路（11 → 15）
+        if (G.pipe14toCam) this._pipe(s, G.pipe14toCam, 3.5, C_PIPE_AHEAD, 'v14Out');   // 正车气路（14 → 执行气缸）
+        if (G.pipe15toCam) this._pipe(s, G.pipe15toCam, 3.5, C_PIPE_ASTERN, 'v15Out');   // 倒车气路（15 → 执行气缸）
+
+        // ㉖ 29 → 10、30 → 11 的先导管；11 左下入口的 0 号气源及其去 10 的支管
+        if (G.pipe29to10) this._pipe29to10 = this._pipe(s, G.pipe29to10, 3.5, C_PIPE_AHEAD, 'v29Out');   // 正车信号管路
+        if (G.pipe30to11) this._pipe30to11 = this._pipe(s, G.pipe30to11, 3.5, C_PIPE_ASTERN, 'v30Out');   // 倒车信号管路
+        if (G.pipe11src) this._pipe(s, G.pipe11src, 3.5, C_PIPE_LP);        // 0 号控制气源（常供）
+        if (G.airSig11) this._airSource(s, G.airSig11.cx, G.airSig11.cy, G.airSig11.code, G.airSig11.r);
+        if (G.pipe11to10) this._pipe(s, G.pipe11to10, 3.5, C_PIPE_LP);      // 0 号气源 → 10 左下入口
+
+        // ㉕ 30 上方引出 → 105 下阀位的右上 / 右下接口
+        if (G.pipe30to105A) this._pipe(s, G.pipe30to105A, 3.5, C_PIPE_ASTERN, 'v105OutA');   // 105→30 倒车信号管路
+        if (G.pipe29to105B) this._pipe(s, G.pipe29to105B, 3.5, C_PIPE_AHEAD, 'v105OutB');   // 105→29 正车信号管路
+
+        // ㉔ 89 → 30、87 → 29（右 20 → 向上 → 向右 → 向上，接下面端口）
+        if (G.pipe89to30) this._pipe(s, G.pipe89to30, 3.5, C_PIPE_ASTERN, 'v89Out');   // 倒车信号管路
+        if (G.pipe87to29) this._pipe(s, G.pipe87to29, 3.5, C_PIPE_AHEAD, 'v87Out');   // 正车信号管路
+
+        // ㉓'' 91 号阀右端输出 → 向右 → 向上 → 37 号阀下端气压控制口
+        if (G.pipe91to37) this._pipe91to37 = this._pipe(s, G.pipe91to37, 3.5, C_PIPE_START, 'v91Out');   // 起动信号管路
+
+        // ㉓' 31 号阀右端输出 → 37 号阀上阀位左上接口（水平直管）
+        if (G.pipe31to37) this._pipe(s, G.pipe31to37, 3.5, C_PIPE_START, 'v37Out');   // 37 → 31：起动信号管路
+
         // ㉓ 101 出口 → 31 号阀左侧入口（水平直管）
-        if (G.pipe101to31) this._pipe(s, G.pipe101to31, 3.5, C_PIPE_LP, 'v101Out');
+        if (G.pipe101to31) this._pipe(s, G.pipe101to31, 3.5, C_PIPE_START, 'v101Out');   // 101 → 31（起动气路）
 
         // ㉒ 103 出口 →（单向节流阀 104）→ 105 下位左侧中部入口
         if (G.pipe103to104) this._pipe(s, G.pipe103to104, 3.5, C_PIPE_RED, 'v103Out');   // 通往 23 的支路段
@@ -2760,6 +3806,8 @@ export class Ac20PneumaticSystem extends BaseComponent {
     _drawStatic() {
         const G = this._geo;
         const s = this._staticGroup;
+        // ── 高压油泵外形 ──
+        if (G.pump) this._drawPumpStatic(s);
         this._drawPipes(this._pipeGroup);
 
         // ── ① 气源链：手动截止阀 → 调压阀 → 单向阀 ──
@@ -2808,6 +3856,10 @@ export class Ac20PneumaticSystem extends BaseComponent {
             const A = G.v115In;
             this._airSource(s, A.cx, A.cy, A.code, A.r);          // 115 下方的 0 号控制气源（出管朝上）
         }
+        {
+            const A = G.airSig127;
+            this._airSource(s, A.cx, A.cy, A.code, A.r);          // 127 右侧的 0 号控制气源（出管朝左）
+        }
         // 「或门阀」文字标注已按要求删除
         // 起动控制阀 = 27 号阀：白底圆圈 + 粗体编号
         this._valveNo(s, G.label.startCtrlNo);
@@ -2817,13 +3869,96 @@ export class Ac20PneumaticSystem extends BaseComponent {
         this._valveNo(s, G.label.mechValveNo);  // 101 号阀
         this._valveNo(s, G.label.v102No);       // 102 号阀
         this._valveNo(s, G.label.v63No);        // 63 号阀
+        if (G.label && G.label.v55No) this._valveNo(s, G.label.v55No);   // 55 号阀（64 的复制件）
+        if (G.label && G.label.v56No) this._valveNo(s, G.label.v56No);   // 56 号阀（55 的镜像）
+        if (G.label && G.label.v50No) this._valveNo(s, G.label.v50No);   // 50 号阀（或门阀，128 的复制件）
+        this._valveNo(s, G.label.v64No);        // 64 号阀
         this._valveNo(s, G.label.v103No);       // 103 号阀（或门阀）
         this._valveNo(s, G.label.v104No);       // 104 号阀（单向节流阀）
+        if (G.label && G.label.v69No) this._valveNo(s, G.label.v69No);   // 69 号阀（车钟入口单向延时阀）
         this._valveNo(s, G.label.v85No);        // 85 号阀（或门阀）
+        if (G.label && G.label.v30No) this._valveNo(s, G.label.v30No);   // 30 号阀（或门阀）
+        if (G.label && G.label.v29No) this._valveNo(s, G.label.v29No);   // 29 号阀（或门阀）
+        if (G.label && G.label.v11No) this._valveNo(s, G.label.v11No);   // 11 号阀（37 的复制件）
+        if (G.label && G.label.v10No) this._valveNo(s, G.label.v10No);   // 10 号阀（11 的复制件）
+        if (G.label && G.label.v14No) this._valveNo(s, G.label.v14No);   // 14 号阀
+        if (G.label && G.label.v15No) this._valveNo(s, G.label.v15No);   // 15 号阀
         this._valveNo(s, G.label.v25No);        // 25 号阀
         this._valveNo(s, G.label.v38No);        // 38 号阀
         this._valveNo(s, G.label.v33No);        // 33 号阀（38 的复制件）
+        // 空气分配器换向凸轮：执行气缸外框
+        if (G.adCam) {
+            const A = G.adCam, CE = '#1b2430';
+            s.add(_rect({ x: A.cylX, y: A.cylY, width: A.cylW, height: A.cylH, fill: '#ffffff', stroke: CE, strokeWidth: 2.4 }));
+        }
+
+        // 燃油泵换向凸轮：双线 ∏ 形凸轮架 + 执行气缸 + 标注
+        if (G.fp) {
+            const F = G.fp, CE = '#1b2430';
+            s.add(_line({ points: [F.brX, F.brY + F.brH, F.brX, F.brY, F.brX + F.brW, F.brY, F.brX + F.brW, F.brY + F.brH], stroke: CE, strokeWidth: 3, lineJoin: 'round' }));
+            const in1 = 9;
+            s.add(_line({
+                points: [F.brX + in1, F.brY + F.brH - 8, F.brX + in1, F.brY + in1,
+                    F.brX + F.brW - in1, F.brY + in1, F.brX + F.brW - in1, F.brY + F.brH - 8],
+                stroke: CE, strokeWidth: 3, lineJoin: 'round',
+            }));
+            s.add(_rect({ x: F.cylX, y: F.cylY, width: F.cylW, height: F.cylH, fill: '#ffffff', stroke: CE, strokeWidth: 2.6 }));
+            this._cap(s, G.fpLabel.x, G.fpLabel.y, G.fpLabel.w, '燃油泵', 12, '#10222b', true);
+            this._cap(s, G.fpLabel.x, G.fpLabel.y + 15, G.fpLabel.w, '换向凸轮', 12, '#10222b', true);
+            this._cap(s, F.roll0.x - 14, F.roll0.y + 14, 40, '正车', 12, '#10222b', true);   // 左移 30、下移 10
+            this._cap(s, F.roll1.x - 26, F.roll1.y + 18, 40, '倒车', 12, '#10222b', true);   // 再右 20、下 20
+        }
+
+        // 管路号标注（统一用同一个 x = 33 号入口右侧 39 px）
+        {
+            const cx = G.v33In ? (G.v33In.x + 39) : 780;
+            const x86 = (G.ecRev && G.ecRev.ports) ? (G.ecRev.ports.ast.x + 40) : (cx - 223);
+            // 38 → 117
+            if (G.pipe23to117) this._pipeNo(s, cx, G.pipe23to117[1] - 12, '13');
+            // 115 → 33
+            if (G.v33In) this._pipeNo(s, cx, G.v33In.y - 12, '19');
+            // 105 → 30（取 y = 512.5 的水平段）
+            if (G.pipe30to105A) this._pipeNo(s, cx, 512.5 - 12, '4');
+            // 105 → 29（取 y = 532.5 的水平段）
+            if (G.pipe29to105B) this._pipeNo(s, cx, 532.5 - 12, '7');
+            // 33 → 27（取 y = 290.2 的水平段）
+            if (G.pipe33to27) this._pipeNo(s, cx, G.pipe33to27[5] - 12, '22');
+            // 换向车钟：右上出口（→89）40 px 处标「8」；右下出口（→87）对应位置标「6」
+            if (G.ecRev && G.ecRev.ports) {
+                const pa = G.ecRev.ports.ast, pd = G.ecRev.ports.ahd;
+                this._pipeNo(s, pa.x + 40, pa.y - 12, '8');
+                this._pipeNo(s, pd.x + 40, pd.y - 12, '6');
+            }
+            // 2 / 5 与 8 / 6 用同一个 x（车钟出口 40 px 处）
+            // 64 出口管路（64 → 85）：与「8 / 6」相同的 x
+            if (G.pipe64to85) this._pipeNo(s, x86, G.pipe64to85[1] - 12, '2');
+            // 63 出口管路（63 → 91）：同样对齐到「8 / 6」的 x
+            if (G.pipe63to91) this._pipeNo(s, x86, G.pipe63to91[1] - 12, '5');
+        }
+        if (G.label && G.label.v37No) this._valveNo(s, G.label.v37No);   // 37 号阀（33 的复制件）
         this._valveNo(s, G.label.v115No);       // 115 号阀（盘车机联锁）
+        this._valveNo(s, G.label.v40No);        // 40 号阀（84 的复制件，顺时针 90°）
+        this._drawV59(s);                       // 59 号减压阀（40 左上）
+        this._drawV53(s);                       // 53 号机械控制调压阀（40 左下）
+        this._drawVIT(s);                       // VIT 伺服装置（高压油泵左上）
+        // 59 / 53 的输出接入 40 号阀**下阀位**左边缘（1/3、2/3）
+        if (G.v59 && G.v53 && G.v40) {
+            const A = G.v59, B = G.v53, V = G.v40;
+            const oA = { x: A.cx + A.w / 2, y: A.cy };              // 59 右边输出
+            const oB = { x: B.x + B.w, y: B.y + B.h / 2 };          // 53 右边输出
+            const xin = V.x - 13;                                   // 40 阀体左边缘
+            const yc0 = V.y - 22, yc1 = V.y + 8;                    // 下阀位左边缘的上下端
+            const yP1 = yc0 + (yc1 - yc0) / 3;                      // 左边缘 1/3（上）
+            const yP2 = yc0 + ((yc1 - yc0) * 2) / 3;                // 左边缘 2/3（下）
+            s.add(_line({
+                points: [oA.x, oA.y, oA.x + 25, oA.y, oA.x + 25, yP1, xin, yP1],
+                stroke: C_PIPE_LP, strokeWidth: 3.2, lineJoin: 'round',
+            }));
+            s.add(_line({
+                points: [oB.x, oB.y, oB.x + 25, oB.y, oB.x + 25, yP2, xin, yP2],
+                stroke: C_PIPE_LP, strokeWidth: 3.2, lineJoin: 'round',
+            }));
+        }
         this._valveNo(s, G.label.v84No);        // 84 号阀
         this._valveNo(s, G.label.v86No);        // 86 号阀
         this._valveNo(s, G.label.v88No);        // 88 号阀
@@ -2831,6 +3966,8 @@ export class Ac20PneumaticSystem extends BaseComponent {
         this._valveNo(s, G.label.v87No);        // 87 号阀
         this._valveNo(s, G.label.v89No);        // 89 号阀
         this._valveNo(s, G.label.v91No);        // 91 号阀
+        this._valveNo(s, G.label.v128No);       // 128 号阀
+        this._valveNo(s, G.label.v127No);       // 127 号阀
         this._valveNo(s, G.label.v23No);        // 23 号阀（或门阀）
         this._valveNo(s, G.label.v31No);        // 31 号阀（或门阀）
 
@@ -2845,6 +3982,231 @@ export class Ac20PneumaticSystem extends BaseComponent {
         // 控制气源阀：已删除
 
         // ⑩ 控制空气 / 主机转速 数值框已按要求删除
+
+        // ⑪ 驾驶台车钟（2/3 复制件）+ 电子调速器 + 控制地点/辅车钟指示灯
+        this._drawBridgeTelegraph(s);
+        this._drawGovernor(s);
+        this._drawLamps(s);
+    }
+
+    /** 驾驶台车钟（第 1 页驾控台车钟的 2/3 复制件）—— 静态部分 */
+    _drawBridgeTelegraph(s) {
+        const B = this._geo.btel;
+        if (!B) return;
+        const TH = 344, PX0 = 16, PX1 = 324, INX = 42, INW = 256, ROWTOP = 70, ROWGAP = 24;
+        const grp = new Konva.Group({ x: B.x, y: B.y, scaleX: B.kx, scaleY: B.ky, listening: false });
+        grp.add(_rect({ x: PX0 - 16, y: -8, width: (PX1 - PX0) + 32, height: TH + 18, fill: '#808184', stroke: '#4a4a4d', strokeWidth: 2.5, cornerRadius: 8 }));
+        grp.add(_rect({ x: PX0, y: 0, width: PX1 - PX0, height: TH, fill: '#2a2c30', stroke: '#101214', strokeWidth: 2, cornerRadius: 8 }));
+        grp.add(_rect({ x: INX, y: 8, width: INW, height: TH - 16, fill: '#3b3f45', stroke: '#1a1c1f', strokeWidth: 1 }));
+        grp.add(_rect({ x: INX, y: 8, width: INW, height: (TH - 16) * 0.45, fill: '#4a4f56', opacity: 0.55 }));
+        grp.add(_rect({ x: PX0 + 4, y: 6, width: 22, height: TH - 12, fill: '#8b9096', stroke: '#5a6066', strokeWidth: 1.2, cornerRadius: 3 }));
+        grp.add(_rect({ x: PX1 - 26, y: 6, width: 22, height: TH - 12, fill: '#8b9096', stroke: '#5a6066', strokeWidth: 1.2, cornerRadius: 3 }));
+        grp.add(_rect({ x: PX0 - 4, y: -6, width: (PX1 - PX0) + 8, height: 22, fill: '#9aa0a6', stroke: '#5a6066', strokeWidth: 1.5, cornerRadius: 4 }));
+        grp.add(_rect({ x: PX0 - 4, y: 4, width: (PX1 - PX0) + 8, height: 12, fill: '#c3c8cc', opacity: 0.6, cornerRadius: 3 }));
+        for (let i = 0; i <= 10; i++) {
+            const y = ROWTOP + i * ROWGAP;
+            grp.add(_line({ points: [INX + 14, y, INX + 46, y], stroke: '#9aa1a8', strokeWidth: 2 }));
+            grp.add(_line({ points: [INX + INW - 46, y, INX + INW - 14, y], stroke: '#9aa1a8', strokeWidth: 2 }));
+        }
+        s.add(grp);
+        s.add(_text({ x: B.x - 10, y: B.y + B.h + 6, width: B.w + 20, align: 'center', fontSize: 13, fontStyle: 'bold', fill: '#10222b', text: '驾驶台车钟' }));
+    }
+
+    /** 电子调速器面板 —— 静态部分 */
+    _drawGovernor(s) {
+        const P = this._geo.gov;
+        if (!P) return;
+        const D = '#1b2430';
+        s.add(_rect({ x: P.x, y: P.y, width: P.w, height: P.h, fill: '#eef2f5', stroke: D, strokeWidth: 2.2, cornerRadius: 5 }));
+        s.add(_rect({ x: P.x + 2, y: P.y + 2, width: P.w - 4, height: 20, fill: D, cornerRadius: 4 }));
+        this._cap(s, P.x + 8, P.y + 4, 100, '电子调速器', 13.5, '#ffffff', true);
+        this._cap(s, P.x + 104, P.y + 6, P.w - 112, 'GOVERNOR', 10.5, '#9fb3c4');
+
+        // ── 上端：时序输入（时序控制器 → 调速器）──
+        const cx = P.x + 200;
+        s.add(_rect({ x: cx - 6, y: P.y - 30, width: 12, height: 12, fill: '#ffffff', stroke: C_PIPE_LP, strokeWidth: 2 }));
+        s.add(_line({ points: [cx, P.y - 18, cx, P.y - 2], stroke: C_PIPE_LP, strokeWidth: 3.5 }));
+        s.add(_line({ points: [cx - 6, P.y - 11, cx, P.y - 1, cx + 6, P.y - 11], closed: true, fill: C_PIPE_LP, stroke: C_PIPE_LP, strokeWidth: 1 }));
+        s.add(_text({ x: cx - 82, y: P.y - 29, width: 74, align: 'right', fontSize: 11.5, fill: '#10222b', text: '时序输入' }));
+
+        // ── 左端：给定转速 / 实际转速 ──
+        [[P.y + 40, '给定转速'], [P.y + 62, '实际转速']].forEach(([yy, name]) => {
+            s.add(_rect({ x: P.x - 34, y: yy - 6, width: 12, height: 12, fill: '#ffffff', stroke: C_PIPE_LP, strokeWidth: 2 }));
+            s.add(_line({ points: [P.x - 22, yy, P.x - 3, yy], stroke: C_PIPE_LP, strokeWidth: 3.2 }));
+            s.add(_line({ points: [P.x - 12, yy - 4.5, P.x - 2, yy, P.x - 12, yy + 4.5], closed: true, fill: C_PIPE_LP, stroke: C_PIPE_LP, strokeWidth: 1 }));
+            s.add(_text({ x: P.x + 8, y: yy - 9, width: 56, fontSize: 11.5, fontStyle: 'bold', fill: '#3a4a58', text: name }));
+        });
+
+        // ── 右端：油门开度指令 → 电动执行器 ──
+        const y4 = P.y + 84;
+        s.add(_text({ x: P.x + 8, y: y4 - 10, width: 84, fontSize: 11.5, fontStyle: 'bold', fill: '#3a4a58', text: '油门开度指令' }));
+        s.add(_rect({ x: P.x + 156, y: y4 - 7, width: 96, height: 14, fill: '#ffffff', stroke: D, strokeWidth: 1.3 }));
+        s.add(_line({ points: [P.x + P.w, y4, P.x + P.w + 12, y4], stroke: C_PIPE_LP, strokeWidth: 3.2 }));
+        s.add(_line({ points: [P.x + P.w + 4, y4 - 4.5, P.x + P.w + 12, y4, P.x + P.w + 4, y4 + 4.5], closed: true, fill: C_PIPE_LP, stroke: C_PIPE_LP, strokeWidth: 1 }));
+        s.add(_rect({ x: P.x + P.w + 12, y: y4 - 6, width: 12, height: 12, fill: '#ffffff', stroke: C_PIPE_LP, strokeWidth: 2 }));
+        s.add(_text({ x: P.x + 110, y: y4 + 17, width: 124, align: 'right', fontSize: 10.5, fill: '#6b7785', text: '→ 电动执行器' }));
+    }
+
+    /** 59 号减压阀（复用通用减压阀画法，dir>0 左进右出） */
+    _drawV59(s) {
+        const V = this._geo.v59;
+        if (!V) return;
+        // **对称反着画**（dir = −1：阀座、先导口、取压反馈全部镜像），但主流仍是**左进右出**（flow = +1）
+        this._reduceValve(s, V.cx, V.cy, V.w, V.h, -1, 30, 1);
+        // 左端「0」号控制气源：再左移 20 px，并由圆右侧向右接入输入端口
+        const s59x = V.cx - V.w / 2 - 29;
+        this._airSource(s, s59x, V.cy, '0', 5, 'top');
+        s.add(_line({ points: [s59x + 5, V.cy, V.cx - V.w / 2, V.cy], stroke: C_PIPE_LP, strokeWidth: 3.2 }));
+        this._valveNo(s, this._geo.label.v59No);
+    }
+
+    /**
+     * 53 号机械控制调压阀（喷油量 → 输出气压）：
+     *   阀体方框 + 内部右向箭头；顶面两根竖线作杠杆支点；左侧弹簧；
+     *   杠杆右端带圆头手柄，**喷油量 0 % 时与水平成 45°、100 % 时水平**。
+     */
+    _drawV53(s) {
+        const V = this._geo.v53;
+        if (!V) return;
+        const { x: L, y: T, w: W, h: H } = V;
+        const R = L + W;
+        // 阀体 + 内部右向箭头
+        s.add(_rect({ x: L, y: T, width: W, height: H, fill: '#ffffff', stroke: C_EDGE, strokeWidth: 2 }));
+        s.add(_line({ points: [L + 10, T + H / 2, R - 12, T + H / 2], stroke: C_EDGE, strokeWidth: 2 }));
+        s.add(_line({
+            points: [R - 22, T + H / 2 - 6, R - 12, T + H / 2, R - 22, T + H / 2 + 6],
+            closed: true, fill: C_EDGE, stroke: C_EDGE, strokeWidth: 1,
+        }));
+        // 顶面两根竖线（杠杆支点）改到动态层 —— 高度随杠杆转动、始终与杠杆相连
+        // ── 输出特性图（喷油量 → 输出气压）──
+        const CH = this._geo.chart53;
+        if (CH) {
+            const X = (f) => CH.x + (CH.w * f) / 100;
+            const Y = (pp) => CH.y - (CH.h * pp) / CH.maxP;
+            // 坐标轴（带箭头）
+            s.add(_line({ points: [CH.x, CH.y, CH.x, CH.y - CH.h - 14], stroke: C_EDGE, strokeWidth: 2.2 }));
+            s.add(_line({ points: [CH.x - 5, CH.y - CH.h - 6, CH.x, CH.y - CH.h - 15, CH.x + 5, CH.y - CH.h - 6], closed: true, fill: C_EDGE, stroke: C_EDGE, strokeWidth: 1 }));
+            s.add(_line({ points: [CH.x, CH.y, CH.x + CH.w + 14, CH.y], stroke: C_EDGE, strokeWidth: 2.2 }));
+            s.add(_line({ points: [CH.x + CH.w + 6, CH.y - 5, CH.x + CH.w + 15, CH.y, CH.x + CH.w + 6, CH.y + 5], closed: true, fill: C_EDGE, stroke: C_EDGE, strokeWidth: 1 }));
+            // 特性折线：≤50 % ⇒ 0.3；50→80 ⇒ 0.3→0.5；**80→85 保持 0.5**；85→100 ⇒ 0.5→0.4
+            s.add(_line({
+                points: [X(0), Y(0.3), X(50), Y(0.3), X(80), Y(0.5), X(85), Y(0.5), X(100), Y(0.4)],
+                stroke: C_EDGE, strokeWidth: 2.6, lineJoin: 'round',
+            }));
+            // 横轴刻度（红点 + 红色数字）：50 / 80 / 100 在轴下，**85 标在轴上方**（与 80 太近）
+            [[50, '50', false], [80, '80', false], [85, '85', true], [100, '100', false]].forEach(([f, txt, up]) => {
+                s.add(_circle({ x: X(f), y: CH.y, radius: 2.4, fill: '#d02020' }));
+                this._cap(s, X(f) - 15, CH.y + (up ? -18 : 7), 30, txt, 11, '#d02020', true);
+            });
+            s.add(_text({ x: CH.x - 32, y: CH.y - CH.h - 36, width: 86, fontSize: 11, fill: '#10222b', text: '输出气压' }));
+            s.add(_text({ x: CH.x + CH.w + 20, y: CH.y - 20, width: 52, fontSize: 11, fill: '#10222b', text: '喷油量' }));
+        }
+
+        // 左端「0」号控制气源：再左移 20 px，并由圆右侧向右接入输入端口
+        const s53x = L - 29;
+        this._airSource(s, s53x, T + H / 2, '0', 5, 'top');
+        s.add(_line({ points: [s53x + 5, T + H / 2, L, T + H / 2], stroke: C_PIPE_LP, strokeWidth: 3.2 }));
+        this._valveNo(s, this._geo.label.v53No);
+    }
+
+    /**
+     * VIT 伺服装置：**三位五通阀 + 执行气缸**
+     *   · 左端气压控制接口 ← 40 号阀下阀位右下（右边缘 2/3）
+     *   · 上方接「0」号控制气源
+     *   · 活塞拉杆水平连到高压油泵左上的喷油定时调节拉杆
+     */
+    _drawVIT(s) {
+        const V = this._geo.vit;
+        if (!V) return;
+        const { vx, vy, vw, vh } = V;
+        const B = vy + vh;                                  // 阀体下边缘
+        const CW = vw / 3;                                  // 每个阀位宽
+        const PX = (c, f) => vx + CW * c + CW * f;          // 第 c 个阀位内 f 处的接口横坐标
+        const STUB = 5;                                     // 接口引出短桩
+        const HT = 6.5;                                     // T 形 / 箭头离边缘的内缩
+        // 阀体：**三个矩形（三个阀位）**
+        s.add(_rect({ x: vx, y: vy, width: vw, height: vh, fill: '#ffffff', stroke: C_EDGE, strokeWidth: 2 }));
+        for (let i = 1; i < 3; i++) s.add(_line({ points: [vx + CW * i, vy, vx + CW * i, B], stroke: C_EDGE, strokeWidth: 2 }));
+
+        // **五个接口**（每个阀位：上边 1/4、2/4、3/4；下边 1/4、3/4）
+        //   ⚠ 接口短桩（矩形外的引线）已按要求全部删除，端口只用格内的符号表示
+        const topF = [0.25, 0.5, 0.75], botF = [0.25, 0.75];
+
+        // 符号：上边 / 下边 T 形截止、带箭头的通路
+        const tTop = (x) => {
+            s.add(_line({ points: [x, vy, x, vy + HT], stroke: C_EDGE, strokeWidth: 1.7 }));
+            s.add(_line({ points: [x - 4, vy + HT, x + 4, vy + HT], stroke: C_EDGE, strokeWidth: 1.7 }));
+        };
+        const tBot = (x) => {
+            s.add(_line({ points: [x, B, x, B - HT], stroke: C_EDGE, strokeWidth: 1.7 }));
+            s.add(_line({ points: [x - 4, B - HT, x + 4, B - HT], stroke: C_EDGE, strokeWidth: 1.7 }));
+        };
+        const arr = (x1, y1, x2, y2) => {
+            s.add(_line({ points: [x1, y1, x2, y2], stroke: C_EDGE, strokeWidth: 1.7 }));
+            const a = Math.atan2(y2 - y1, x2 - x1), L = 4.8, W = 2.9;
+            s.add(_line({
+                points: [
+                    x2 - L * Math.cos(a) + W * Math.sin(a), y2 - L * Math.sin(a) - W * Math.cos(a),
+                    x2, y2,
+                    x2 - L * Math.cos(a) - W * Math.sin(a), y2 - L * Math.sin(a) + W * Math.cos(a),
+                ],
+                closed: true, fill: C_EDGE, stroke: C_EDGE, strokeWidth: 0.7, lineJoin: 'round',
+            }));
+        };
+
+        // ── 左阀位：下左 → 上左（箭头）、上中 → 下右（箭头）、上右 T ──
+        arr(PX(0, 0.25), B, PX(0, 0.25), vy);
+        arr(PX(0, 0.5), vy, PX(0, 0.75), B);
+        tTop(PX(0, 0.75));
+        // ── 中阀位：上边 3 个 T、下左 / 下右 2 个 T ──
+        topF.forEach((f) => tTop(PX(1, f)));
+        botF.forEach((f) => tBot(PX(1, f)));
+        // ── 右阀位：下右 → 上右（箭头）、上中 → 下左（箭头）、上左 T ──
+        arr(PX(2, 0.75), B, PX(2, 0.75), vy);
+        arr(PX(2, 0.5), vy, PX(2, 0.25), B);
+        tTop(PX(2, 0.25));
+
+        // 上方「0」号控制气源 → 中阀位·上中接口
+        const sx = PX(1, 0.5);
+        s.add(_line({ points: [sx, vy, sx, vy - 24], stroke: C_PIPE_LP, strokeWidth: 3.2 }));
+        this._airSource(s, sx, vy - 24, '0', 5, 'right');
+        // 标注（阀体右上方）
+        this._cap(s, vx + vw - 8, vy - 17, 86, 'VIT伺服装置', 12, '#10222b', true);
+
+        // 左端气压控制接口（方框 + ▷，右缘与阀体左缘贴合）
+        const P = V.pilot;
+        s.add(_rect({ x: P.x, y: P.y, width: P.w, height: P.h, fill: '#ffffff', stroke: C_EDGE, strokeWidth: 1.8 }));
+        s.add(_line({ points: [P.x + 3, P.y + 3, P.x + P.w - 3, P.y + P.h / 2, P.x + 3, P.y + P.h - 3], closed: true, fill: 'rgba(0,0,0,0)', stroke: C_EDGE, strokeWidth: 1.4 }));
+        // 从 40 号阀下阀位右下（右边缘 2/3）接到该控制接口
+        const o40 = { x: 169, y: 125 };
+        s.add(_line({
+            points: [o40.x, o40.y, P.x - 12, o40.y, P.x - 12, P.y + P.h / 2, P.x, P.y + P.h / 2],
+            stroke: C_PIPE_LP, strokeWidth: 3.2, lineJoin: 'round',
+        }));
+
+        // 执行气缸
+        const C = V.cyl;
+        s.add(_rect({ x: C.x, y: C.y, width: C.w, height: C.h, fill: '#ffffff', stroke: C_EDGE, strokeWidth: 2 }));
+        // 中阀位下边两个接口 → 气缸 1/10、9/10 处（分别向左、向右引）
+        const yJ = B + 6;
+        const lx = C.x + C.w * 0.1, rx = C.x + C.w * 0.9;
+        s.add(_line({ points: [PX(1, 0.25), B, PX(1, 0.25), yJ, lx, yJ, lx, C.y], stroke: C_PIPE_LP, strokeWidth: 3.2, lineJoin: 'round' }));
+        s.add(_line({ points: [PX(1, 0.75), B, PX(1, 0.75), yJ, rx, yJ, rx, C.y], stroke: C_PIPE_LP, strokeWidth: 3.2, lineJoin: 'round' }));
+    }
+
+    /** 控制地点（Bridge / ECR / Local）+ 辅车钟（At Sea / Standby / FWE）指示灯 —— 底板与圆环 */
+    _drawLamps(s) {
+        const L = this._geo.lamp;
+        if (!L) return;
+        s.add(_rect({
+            x: L.panel.x, y: L.panel.y, width: L.panel.w, height: L.panel.h,
+            fill: '#2a2c30', stroke: '#101214', strokeWidth: 2, cornerRadius: 6,
+        }));
+        [...L.pos, ...L.mode].forEach((o) => {
+            s.add(_circle({ x: o.cx, y: o.cy, radius: L.r + 2, fill: 'rgba(0,0,0,0)', stroke: '#e8ebec', strokeWidth: 2.4 }));
+        });
+        s.add(_text({ x: L.pos[0].cx - 32, y: 838, width: 64, align: 'center', fontSize: 8.5, fill: '#9fb3c4', text: '控制地点' }));
+        s.add(_text({ x: L.mode[0].cx - 32, y: 838, width: 64, align: 'center', fontSize: 8.5, fill: '#9fb3c4', text: '辅车钟' }));
     }
 
     // ═══════════════════════════════════════════════════════
@@ -2863,6 +4225,12 @@ export class Ac20PneumaticSystem extends BaseComponent {
         });
         this._placeThreeWay('v84');
         this._syncThreeWay('v84');
+        // 40 号电磁阀：84 的复制件，顺时针旋转 90°（左上角）
+        this._threeWayManual(G.v40.x, G.v40.y, G.v40.w, G.v40.h, 90, 'v40', {
+            swap: true, coil: true, spring: true, initShift: false, fillOnLeft: false, cells84: true,
+        });
+        this._placeThreeWay('v40');
+        this._syncThreeWay('v40');
         // 86 / 88 / 90：84 的复制件
         ['v86', 'v88', 'v90'].forEach((k) => {
             const A = G[k];
@@ -2877,6 +4245,16 @@ export class Ac20PneumaticSystem extends BaseComponent {
             const A = G[k];
             this._shuttle(this._dynamicGroup, { x: A.x, y: A.y, w: A.w, h: A.h });
         });
+        // 128 号阀：31 号或门阀的复制件
+        if (G.sv128) this._shuttle(this._dynamicGroup, { x: G.sv128.x, y: G.sv128.y, w: G.sv128.w, h: G.sv128.h, rot: G.sv128.rot });
+        // 127 号阀：84 号阀的复制件（逆时针旋转 90°）
+        if (G.v127) {
+            this._threeWayManual(G.v127.x, G.v127.y, G.v127.w, G.v127.h, -90, 'v127', {
+                swap: true, coil: true, spring: true, initShift: false, fillOnLeft: false, cells84: true, noTri: true,
+            });
+            this._placeThreeWay('v127');
+            this._syncThreeWay('v127');
+        }
 
         // ── 慢转电磁阀 C（竖置：上格卸放 / 下格直通，上方线圈、下方弹簧）──
         // 慢转电磁阀：阀体横置（原竖置再逆时针转 90°）
@@ -2890,7 +4268,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
         this._v5Group = new Konva.Group({ listening: false });
         this._dynamicGroup.add(this._v5Group);
         // 选择阀默认位置：100 = 机旁(上位)、80 = 集控(上位)、105 = 正车(下位)；true = 上位
-        this._v5State = { V5A: false, V5B: true, V80: true, V105: false };   // 100 号阀默认**机旁**（与机旁面板一致）
+        this._v5State = { V5A: false, V5B: false, V80: true, V105: false };  // 100 号阀默认**遥控**（下位）
         this._v5Parts = {};
         this._fiveTwo(this._v5Group, G.v5a, null, 'V5A');
         // 三只选择阀：两位五通阀体（竖置 90°），左端机械手柄、右端不画弹簧
@@ -2914,6 +4292,10 @@ export class Ac20PneumaticSystem extends BaseComponent {
         // 23 / 31 号阀（或门阀，静态显示）
         if (G.sv23) this._shuttle(this._dynamicGroup, G.sv23);
         if (G.sv31) this._shuttle(this._dynamicGroup, G.sv31);
+        if (G.svAd) this._shuttle(this._dynamicGroup, G.svAd);   // 换向凸轮上方的或门阀（128 的复制件）
+        // 29 / 30 号阀（或门阀，右下角）
+        if (G.sv30) this._shuttle(this._dynamicGroup, G.sv30);
+        if (G.sv29) this._shuttle(this._dynamicGroup, G.sv29);
 
         // ── 气缸起动阀 ──
         this._cv1Group = new Konva.Group({ listening: false });
@@ -2945,9 +4327,9 @@ export class Ac20PneumaticSystem extends BaseComponent {
         // 三只竖立机械阀的按压状态：{ up: 上位, pressed: 按下 }
         this._mechSt = {
             v101: { up: false, pressed: false }, v102: { up: false, pressed: false },
-            v63: { up: false, pressed: false }, v25: { up: true, pressed: false },
+            v63: { up: false, pressed: false }, v64: { up: false, pressed: false }, v25: { up: true, pressed: false },
             v38: { up: true, pressed: false }, v33: { up: true, pressed: false },
-            v26: { up: true, pressed: false }, v117: { up: true, pressed: false },
+            v26: { up: true, pressed: false }, v117: { up: true, pressed: false }, v37: { up: true, pressed: false }, v11: { up: true, pressed: false }, v10: { up: true, pressed: false }, v14: { up: true, pressed: false }, v15: { up: true, pressed: false }, v55: { up: false, pressed: false }, v56: { up: false, pressed: false },
         };
         this._mvGroup = new Konva.Group({ listening: false });
         this._dynamicGroup.add(this._mvGroup);
@@ -2983,10 +4365,151 @@ export class Ac20PneumaticSystem extends BaseComponent {
         });
         this._srcUnit = _text({
             x: G.airSrc.x, y: G.airSrc.y + 22, width: G.airSrc.w,
-            align: 'center', fontSize: 7.5, fill: '#9aa4ac', text: 'MPa',
+            align: 'center', fontSize: 11.5, fill: '#9aa4ac', text: 'MPa',
         });
         d.add(this._srcVal); d.add(this._srcUnit);
         this._syncAirSource();
+
+        // ── 泵下方组件动态元素 ──
+        {
+            const E = G.pumpExt;
+            this._fuelNeedle = _line({ points: [E.wheel.cx, E.wheel.cy, E.wheel.cx, E.wheel.cy - E.wheel.r + 4], stroke: '#1b2430', strokeWidth: 3, lineCap: 'round' });
+            // 扇形末端的小矩形（推杆，无连线）
+            if (G.v64 && G.ectel) {
+                const T1 = G.ectel;
+                const rad = (T1.a1 * Math.PI) / 180;
+                const ax = T1.cx + T1.r * Math.sin(rad), ay = T1.cy - T1.r * Math.cos(rad);
+                this._v64Rod = _rect({ x: ax - 6, y: ay, width: 12, height: 8, fill: '#ffffff', stroke: '#111111', strokeWidth: 2 });
+                d.add(this._v64Rod);
+            }
+
+            // 操纵手柄 → 63 号阀机械端的连线与末端小矩形（推杆）
+            if (G.ectel && G.v63) {
+                const T0 = G.ectel, V0 = G.v63;
+                const rx = V0.x + V0.w / 2, ry = V0.y - 33;   // 小矩形压在机械端小圆上
+                this._v63Link = _line({ points: [T0.cx, T0.cy, rx, ry], stroke: '#111111', strokeWidth: 2 });
+                this._v63Rod = _rect({ x: rx - 6, y: ry - 4, width: 12, height: 8, fill: '#ffffff', stroke: '#111111', strokeWidth: 2 });
+                d.add(this._v63Link); d.add(this._v63Rod);
+            }
+
+            // 集控台主机操纵手柄（蓝色手柄，绕圆心旋转）
+            if (G.ectel) {
+                const T = G.ectel;
+                this._ectelG = new Konva.Group({ listening: false, x: T.cx, y: T.cy, rotation: 0 });
+                this._ectelG.add(_line({ points: [0, 0, 0, -(T.r + 10)], stroke: '#1e90ff', strokeWidth: 4.5, lineCap: 'round' }));
+                d.add(this._ectelG);
+            }
+            // 慢转选择转换开关的指示条（默认正常位：−45°）
+            if (G.knobSlow) {
+                const K = G.knobSlow;
+                this._knobSlow = 'NORMAL';
+                this._knobSlowG = new Konva.Group({ x: K.cx, y: K.cy, rotation: -45, listening: false });
+                this._knobSlowG.add(_rect({
+                    x: -4, y: -(K.R - 6), width: 8, height: (K.R - 6) * 2,
+                    cornerRadius: 4, fill: 'rgba(0,0,0,0)', stroke: '#ffffff', strokeWidth: 2,
+                }));
+                this._knobSlowG.add(_rect({ x: -2, y: -(K.R - 12), width: 4, height: 11, cornerRadius: 1, fill: '#ffffff' }));
+                d.add(this._knobSlowG);
+            }
+
+            // 空气分配器换向凸轮：活塞 / 活塞杆 / 连杆 / 滑块
+            if (G.adCam) {
+                const A = G.adCam, CE = '#1b2430';
+                const bw = 14, bh = 14;
+                this._adcPos = 0;
+                this._adcStart = 0;        // 本次行程的起点（无气时退回此处，活塞不停在中间）
+                this._adcDrive = null;
+                this._adcFillL = _rect({ x: A.cylX + 2, y: A.cylY + 2, width: 0, height: A.cylH - 4, fill: C_AIR_ON, listening: false, visible: false });
+                this._adcFillR = _rect({ x: A.cylX + 2, y: A.cylY + 2, width: 0, height: A.cylH - 4, fill: C_AIR_ON, listening: false, visible: false });
+                this._adcPiston = _rect({ x: A.pistX0, y: A.cylY + 2, width: A.pistW, height: A.cylH - 4, fill: CE, listening: false });
+                this._adcRod = _line({ points: [A.pistX0, A.rodY, A.pivot0.x, A.rodY], stroke: CE, strokeWidth: 2.4, listening: false });
+                this._adcLever = _line({ points: [A.pivot0.x, A.rodY, A.block0.x + A.blockW / 2, A.block0.y], stroke: CE, strokeWidth: 5, lineCap: 'round', listening: false });
+                this._adcPivotDot = _circle({ x: A.pivot0.x, y: A.rodY, radius: 5, fill: '#ffffff', stroke: CE, strokeWidth: 2.4, listening: false });
+                this._adcBlock = _rect({ x: A.block0.x, y: A.block0.y, width: A.blockW, height: A.blockH, fill: '#ffffff', stroke: CE, strokeWidth: 2.6, listening: false });
+                this._adcPinL = _rect({ x: A.block0.x - bw, y: A.block0.y + (A.blockH - bh) / 2, width: bw, height: bh, fill: '#ffffff', stroke: CE, strokeWidth: 2.2, listening: false });
+                this._adcPinR = _rect({ x: A.block0.x + A.blockW, y: A.block0.y + (A.blockH - bh) / 2, width: bw, height: bh, fill: '#ffffff', stroke: CE, strokeWidth: 2.2, listening: false });
+                d.add(this._adcFillL); d.add(this._adcFillR);
+                d.add(this._adcRod); d.add(this._adcLever);
+                d.add(this._adcBlock); d.add(this._adcPinL); d.add(this._adcPinR);
+                d.add(this._adcPivotDot); d.add(this._adcPiston);
+            }
+
+            // 燃油泵换向凸轮：活塞 / 活塞杆 / 随动杆 / 滚轮
+            if (G.fp) {
+                const F = G.fp, CE = '#1b2430';
+                this._fpPos = 0;
+                this._fpFillL = _rect({ x: F.cylX + 2, y: F.cylY + 2, width: 0, height: F.cylH - 4, fill: C_AIR_ON, listening: false, visible: false });
+                this._fpFillR = _rect({ x: F.cylX + 2, y: F.cylY + 2, width: 0, height: F.cylH - 4, fill: C_AIR_ON, listening: false, visible: false });
+                this._fpPiston = _rect({ x: F.pistX0, y: F.cylY + 2, width: F.pistW, height: F.cylH - 4, fill: CE, listening: false });
+                this._fpRod = _line({ points: [F.pistX0, F.rodY, F.pivot0.x, F.rodY], stroke: CE, strokeWidth: 2.6, listening: false });
+                this._fpArm1 = _line({ points: [F.pivot0.x, F.rodY, F.elbow.x, F.elbow.y], stroke: CE, strokeWidth: 6, lineCap: 'round', listening: false });
+                this._fpArm2 = _line({ points: [F.elbow.x, F.elbow.y, F.roll0.x, F.roll0.y], stroke: CE, strokeWidth: 6, lineCap: 'round', listening: false });
+                this._fpJoint = _circle({ x: F.elbow.x, y: F.elbow.y, radius: 4, fill: '#ffffff', stroke: CE, strokeWidth: 2, listening: false });
+                this._fpPivotDot = _circle({ x: F.pivot0.x, y: F.rodY, radius: 3.4, fill: CE, listening: false });
+                this._fpRoller = _circle({ x: F.roll0.x, y: F.roll0.y, radius: 9, fill: '#ffffff', stroke: CE, strokeWidth: 2.6, listening: false });
+                d.add(this._fpFillL); d.add(this._fpFillR);
+                d.add(this._fpRod); d.add(this._fpArm1); d.add(this._fpArm2);
+                d.add(this._fpJoint); d.add(this._fpPivotDot);
+                d.add(this._fpPiston); d.add(this._fpRoller);
+            }
+
+            // 换向车钟手柄（集控室，**默认在停车位：0°**）
+            if (G.ecRev) {
+                const E = G.ecRev;
+                this._ecRevPos = 'STOP';
+                this._ecRevG = new Konva.Group({ listening: false, x: E.cx, y: E.top, rotation: 0 });
+                // 手柄：宽度 6.75（原 13.5 的一半），圆头线帽 ⇒ 顶端为半圆
+                this._ecRevG.add(_line({
+                    points: [0, 5, 0, -E.leverL], stroke: '#111111', strokeWidth: 6.75,
+                    lineCap: 'round', lineJoin: 'round',
+                }));
+                this._ecRevG.add(_circle({ x: 0, y: 0, radius: 3.2, fill: '#111111' }));
+                d.add(this._ecRevG);
+            }
+
+            // 柴油机气缸动态：活塞 / 连杆 / 火焰 / 曲柄
+            if (G.cyl) {
+                const C = G.cyl;
+                this._cylFlame = new Konva.Group({ listening: false });
+                this._cylFire1 = _circle({ x: 0, y: -6, radius: 12, fill: '#ff3300', strokeEnabled: false });
+                this._cylFire2 = _circle({ x: 0, y: -9, radius: 6, fill: '#ffcc00', strokeEnabled: false });
+                this._cylFlame.add(this._cylFire1); this._cylFlame.add(this._cylFire2);
+                this._cylPiston = _rect({ x: C.x + 1, y: C.y + 30, width: C.w - 2, height: C.pistonH, fill: '#a04fc0', stroke: '#111111', strokeWidth: 1.6 });
+                this._cylRod = _line({ points: [C.x + C.w / 2, C.y + 30, C.x + C.w / 2, C.crankY], stroke: '#111111', strokeWidth: 2.6 });
+                this._cylCrank = _line({ points: [C.x + C.w / 2, C.crankY, C.x + C.w / 2, C.crankY], stroke: '#111111', strokeWidth: 2.6 });
+                this._cylPin = _circle({ x: C.x + C.w / 2, y: C.crankY, radius: 3.5, fill: '#111111' });
+                this._cylRpmTxt = _text({
+                    x: C.x - 62, y: C.y + 22, width: 56, align: 'right',
+                    fontSize: 18, fontStyle: 'bold', fill: '#10222b', text: '0',
+                });
+                d.add(this._cylRpmTxt);
+                d.add(this._cylPiston); d.add(this._cylFlame); d.add(this._cylRod); d.add(this._cylCrank); d.add(this._cylPin);
+            }
+
+            // 杠杆上端圆点 + 杆身 + 调油量拉杆（随油门开度伸缩）
+            this._leverTopDot = _circle({ x: E.lever.x, y: E.lever.y0, radius: E.lever.r0, fill: '#ffffff', stroke: '#111111', strokeWidth: 2.2 });
+            this._leverRod = _line({ points: [E.lever.x, E.lever.y0, E.lever.x1, E.lever.y1], stroke: '#111111', strokeWidth: 2.4 });
+            this._fuelRod = _line({ points: this._rackPoints(E.lever.x, G.pump.x + (G.pump.w / 80) * 5, E.lever.y0), stroke: '#111111', strokeWidth: 2.4, lineJoin: 'round' });
+            d.add(this._fuelRod); d.add(this._leverRod); d.add(this._leverTopDot);
+
+            // 杠杆下端 → 执行器 / 手轮 的虚线（随控制方式切换）
+            this._leverDash = _line({
+                points: [E.lever.x1, E.lever.y1, E.act.x, E.act.y + E.act.h / 2],
+                stroke: '#111111', strokeWidth: 1.8, dash: [6, 5],
+            });
+            d.add(this._leverDash);
+            this._fuelNeedleG = new Konva.Group({ listening: false, x: E.wheel.cx, y: E.wheel.cy });
+            d.add(this._fuelNeedleG);
+            this._fuelNeedleG.add(_line({ points: [0, 0, 0, -(E.wheel.r - 4)], stroke: '#1b2430', strokeWidth: 6, lineCap: 'round' }));
+            this._fuelNeedleG.add(_circle({ x: 0, y: 0, radius: 6, fill: '#1b2430' }));
+            this._actLamp = _circle({ x: E.act.x + E.act.w - 10, y: E.act.y + 10, radius: 5, fill: '#c8cccc', stroke: '#1b2430', strokeWidth: 1.4 });
+            this._remoteLamp = _circle({ x: E.remote.x + 10, y: E.remote.y + E.remote.h / 2, radius: 5, fill: '#c8cccc', stroke: '#1b2430', strokeWidth: 1.4 });
+            this._localLamp = _circle({ x: E.local.x + 10, y: E.local.y + E.local.h / 2, radius: 5, fill: '#c8cccc', stroke: '#1b2430', strokeWidth: 1.4 });
+            d.add(this._actLamp); d.add(this._remoteLamp); d.add(this._localLamp);
+        }
+
+        // ── 高压油泵动态元素 ──
+        this._createPumpDynamic(d);
 
         // ── 空气分配器（动态：控制口有气整体淡蓝、滚轮随倒车镜像）──
         this._adGroup = new Konva.Group({ listening: false });
@@ -2999,6 +4522,266 @@ export class Ac20PneumaticSystem extends BaseComponent {
             stroke: '#3fbf4a', strokeWidth: 7, lineCap: 'round', opacity: 0,
         });
         d.add(this._busGlow);
+
+        this._createV53Dynamic(d);
+        this._createVITDynamic(d);
+        this._createBridgeTelegraph(d);
+        this._createGovernorNodes(d);
+        this._createLampArcs(d);
+    }
+
+    /** 控制地点 / 辅车钟指示灯 —— 动态：底部弓形绿色填充 + 文字（文字在填充之上） */
+    _createLampArcs(d) {
+        const L = this._geo.lamp;
+        if (!L) return;
+        const mkArc = (cx, cy) => new Konva.Shape({
+            x: cx, y: cy, listening: false, fill: 'rgba(0,0,0,0)',
+            sceneFunc(ctx, shape) {
+                const R = L.r, h = (2 * R) / 3, yTop = R - h;     // 弓形高度 = 直径的 1/3、顶面水平
+                const dx = Math.sqrt(Math.max(0, R * R - yTop * yTop));
+                ctx.beginPath();
+                ctx.moveTo(-dx, yTop);
+                ctx.lineTo(dx, yTop);
+                ctx.arc(0, 0, R, Math.atan2(yTop, dx), Math.atan2(yTop, -dx), false);
+                ctx.closePath();
+                ctx.fillStrokeShape(shape);
+            },
+        });
+        this._lampArc = { pos: {}, mode: {} };
+        [...L.pos, ...L.mode].forEach((o) => {
+            const arc = mkArc(o.cx, o.cy);
+            d.add(arc);
+            (o.key === 'SEA' || o.key === 'STANDBY' || o.key === 'FWE' ? this._lampArc.mode : this._lampArc.pos)[o.key] = arc;
+            d.add(_text({
+                x: o.cx - 22, y: o.cy - 5, width: 44, align: 'center',
+                fontSize: 9.5, fontStyle: 'bold', fill: o.color, text: o.label,
+            }));
+        });
+    }
+
+    /** VIT 执行气缸 —— 动态：活塞 + 拉杆（连到高压油泵左上的喷油定时调节拉杆） */
+    _createVITDynamic(d) {
+        const V = this._geo.vit;
+        if (!V) return;
+        const C = V.cyl;
+        this._vitRod = _line({ points: [0, 0, 0, 0], stroke: C_EDGE, strokeWidth: 4, lineCap: 'round' });
+        this._vitPiston = _rect({ x: 0, y: C.y + 2, width: 7, height: C.h - 4, fill: C_EDGE });
+        d.add(this._vitRod); d.add(this._vitPiston);
+        this._syncVIT();
+    }
+
+    /**
+     * VIT 活塞位置：40 号阀工作在**下位**时，活塞默认在**中间**（对应喷油量 0~50 %）；
+     *   随喷油量（经 53 号阀的出口气压）增大活塞**左移**，位移与气压增量成正比 ——
+     *   80 % 喷油量（0.5 MPa）时最多移到 **90 %** 位置（从右往左算）。
+     * 40 号阀在**上位**（燃油凸轮倒车 ⇒ 得电）时，VIT 由 59 号减压阀定压（与 53 无关），活塞回到 **50 %**。
+     */
+    _syncVIT() {
+        const V = this._geo && this._geo.vit;
+        if (!V || !this._vitPiston) return;
+        const C = V.cyl;
+        const fuel = Math.max(0, Math.min(100, Number(this._pumpRackVal) || 0));
+        const pOut = (fuel <= 50) ? 0.3
+            : (fuel <= 80
+                ? 0.3 + ((fuel - 50) / 30) * 0.2
+                : (fuel <= 85 ? 0.5 : 0.5 - ((fuel - 85) / 15) * 0.1));
+        // 40 号阀在上位（非「下位」）⇒ 活塞回中位
+        const v40Down = !(this._mv3Parts && this._mv3Parts.v40 && this._mv3Parts.v40.shift);
+        const q = v40Down ? (0.5 + ((pOut - 0.3) / 0.2) * 0.4) : 0.5;   // 0 = 最右，1 = 最左
+        const px = (C.x + C.w - 8 - 7) - V.travel * Math.max(0, Math.min(1, q));
+        this._vitPiston.x(px);
+        // 拉杆：与「喷油定时调节杆」同高 ⇒ 整体水平直线
+        const yr = C.y + C.h / 2;
+        this._vitRod.points([px + 7, yr, V.rodX2, yr]);
+    }
+
+    /** 53 号调压阀 —— 动态：杠杆（45° ⇄ 水平）/ 弹簧 / 手柄 / 出口气压 */
+    _createV53Dynamic(d) {
+        const V = this._geo.v53;
+        if (!V) return;
+        this._v53Spring = _line({ points: [0, 0, 0, 0], stroke: C_EDGE, strokeWidth: 2.2, lineJoin: 'round' });
+        // 两根竖线（杠杆支点）：高度随杠杆动态调整（左线 −2 px、右线 +2 px）
+        this._v53PostL = _line({ points: [0, 0, 0, 0], stroke: C_EDGE, strokeWidth: 2.2 });
+        this._v53PostR = _line({ points: [0, 0, 0, 0], stroke: C_EDGE, strokeWidth: 2.2 });
+        this._v53Lever = _line({ points: [0, 0, 0, 0], stroke: C_EDGE, strokeWidth: 4.5, lineCap: 'round' });
+        this._v53Knob = _circle({ x: 0, y: 0, radius: 6.5, fill: '#ffffff', stroke: C_EDGE, strokeWidth: 2.4 });
+        // 特性图上的红色竖线（随喷油量移动）
+        this._v53ChartBar = _line({ points: [0, 0, 0, 0], stroke: '#ff2020', strokeWidth: 3.2, lineCap: 'round' });
+        d.add(this._v53Spring); d.add(this._v53PostL); d.add(this._v53PostR);
+        d.add(this._v53Lever); d.add(this._v53Knob); d.add(this._v53ChartBar);
+        this._syncV53();
+    }
+
+    /** 53 号调压阀：喷油量 0 % ⇒ 杠杆 45°；100 % ⇒ 水平；弹簧随杠杆伸缩 */
+    _syncV53() {
+        const V = this._geo && this._geo.v53;
+        if (!V || !this._v53Lever) return;
+        const fuel = Math.max(0, Math.min(100, Number(this._pumpRackVal) || 0));
+        const a = (45 * (1 - fuel / 100)) * Math.PI / 180;
+        const px = V.x + V.w / 2, py = V.y - V.drop;                  // 支点（两根竖线顶端）
+        const lx = px - V.armL * Math.cos(a), ly = py + V.armL * Math.sin(a);   // 左端（挂弹簧）
+        const rx = px + V.armR * Math.cos(a), ry = py - V.armR * Math.sin(a);   // 右端（手柄）
+        this._v53Lever.points([lx, ly, rx, ry]);
+        this._v53Knob.position({ x: rx, y: ry });
+        // 两根竖线：顶端始终贴在杠杆上（左线短 2 px、右线长 2 px），随杠杆转动动态变化
+        if (this._v53PostL && this._v53PostR) {
+            const k = (ry - ly) / ((rx - lx) || 1);
+            const yAt = (x) => ly + (x - lx) * k;
+            const xl = px - 6, xr = px + 6;
+            this._v53PostL.points([xl, V.y + 1, xl, yAt(xl) + 2]);
+            this._v53PostR.points([xr, V.y + 1, xr, yAt(xr) - 2]);
+        }
+        // 弹簧：左端 ↔ 阀体上边（竖直伸缩）
+        const y0 = ly, y1 = V.y, seg = 7, amp = 4;
+        const pts = [lx, y0];
+        for (let i = 1; i < seg * 2; i++) {
+            const tt = i / (seg * 2);
+            pts.push(lx + (i % 2 ? amp : -amp), y0 + (y1 - y0) * tt);
+        }
+        pts.push(lx, y1);
+        this._v53Spring.points(pts);
+        // 特性图红色竖线：x = 当前喷油量，高度到折线上的输出气压
+        const CH = this._geo && this._geo.chart53;
+        if (CH && this._v53ChartBar) {
+            // ≤50 % ⇒ 0.3；50→80 ⇒ 0.3→0.5；**80→85 保持 0.5**；85→100 ⇒ 0.5→0.4
+            const pOut = (fuel <= 50)
+                ? 0.3
+                : (fuel <= 80
+                    ? 0.3 + ((fuel - 50) / 30) * 0.2
+                    : (fuel <= 85 ? 0.5 : 0.5 - ((fuel - 85) / 15) * 0.1));
+            const bx = CH.x + (CH.w * fuel) / 100;
+            const by = CH.y - (CH.h * pOut) / CH.maxP;
+            this._v53ChartBar.points([bx, CH.y, bx, by]);
+        }
+    }
+
+    /** 驾驶台车钟（2/3）—— 动态：11 档文字 + 滑条手柄 */
+    _createBridgeTelegraph(d) {
+        const B = this._geo.btel;
+        if (!B) return;
+        const INX = 42, INW = 256, ROWTOP = 70, ROWGAP = 24;
+        const grp = new Konva.Group({ x: B.x, y: B.y, scaleX: B.kx, scaleY: B.ky, listening: false });
+        this._btelText = TELEGRAPH.map((t, i) => {
+            const y = ROWTOP + i * ROWGAP;
+            const node = _text({ x: INX, y: y - 9, width: INW, align: 'center', fontSize: 13.5, fill: '#b9c0c6', text: t.label2 });
+            grp.add(node);
+            return node;
+        });
+        this._btelSlider = new Konva.Group({ x: 0, y: ROWTOP, listening: false });
+        this._btelSlider.add(_rect({ x: 6, y: -15, width: 328, height: 30, fill: 'rgba(120,130,140,0.35)', stroke: '#c8ced4', strokeWidth: 1.5, cornerRadius: 3 }));
+        this._btelSlider.add(_line({ points: [48, 0, 96, 0], stroke: '#e8f000', strokeWidth: 3 }));
+        this._btelSlider.add(_line({ points: [244, 0, 292, 0], stroke: '#e8f000', strokeWidth: 3 }));
+        [31, 293].forEach((hx) => {
+            this._btelSlider.add(_rect({ x: hx - 11, y: -18, width: 22, height: 36, fill: '#b9a6c8', stroke: '#6d5b7d', strokeWidth: 1.6, cornerRadius: 3 }));
+            this._btelSlider.add(_rect({ x: hx - 6, y: -12, width: 12, height: 24, fill: '#cdbcdd', stroke: '#8a789b', strokeWidth: 1 }));
+        });
+        grp.add(this._btelSlider);
+        d.add(grp);
+    }
+
+    /** 电子调速器 —— 动态：阶段指示 / 给定 / 实际 / 开度 / 开度条 */
+    _createGovernorNodes(d) {
+        const P = this._geo.gov;
+        if (!P) return;
+        const D = '#1b2430';
+        this._govChip = _rect({ x: P.x + 150, y: P.y + 28, width: 100, height: 20, fill: '#6b7785', stroke: D, strokeWidth: 1.4, cornerRadius: 4 });
+        this._govChipTxt = _text({ x: P.x + 150, y: P.y + 30, width: 100, align: 'center', fontSize: 12.5, fontStyle: 'bold', fill: '#ffffff', text: '停车' });
+        this._govSp = _text({ x: P.x + 62, y: P.y + 28, width: 90, fontSize: 14, fontStyle: 'bold', fill: '#0d2a3a', text: '0.0 rpm' });
+        this._govAct = _text({ x: P.x + 62, y: P.y + 50, width: 90, fontSize: 14, fontStyle: 'bold', fill: '#0d2a3a', text: '0.0 rpm' });
+        this._govOut = _text({ x: P.x + 92, y: P.y + 70, width: 62, fontSize: 16, fontStyle: 'bold', fill: '#b3341a', text: '0.0 %' });
+        this._govBar = _rect({ x: P.x + 158, y: P.y + 79, width: 0, height: 10, fill: '#e2601b' });
+        this._govSrc = _text({ x: P.x + 8, y: P.y + 107, width: P.w - 16, fontSize: 10.5, fill: '#6b7785', text: '信号来源：驾控台（80 号阀）' });
+        d.add(this._govChip); d.add(this._govChipTxt);
+        d.add(this._govSp); d.add(this._govAct); d.add(this._govOut); d.add(this._govBar); d.add(this._govSrc);
+    }
+
+    /** 驾驶台车钟：按模型（M.leverRpm.BRIDGE）刷新滑条与档位高亮 */
+    _syncBridgeTelegraph() {
+        const M = this.model;
+        if (!M || !this._btelSlider) return;
+        const pos = (typeof M.leverPosAt === 'function') ? M.leverPosAt('BRIDGE') : 0;
+        this._btelSlider.y(70 + pos * 24);
+        const idx = Math.round(pos);
+        const near = Math.abs(pos - idx) < 0.08;
+        (this._btelText || []).forEach((node, i) => {
+            node.fill((i === idx && near) ? '#46ff7d' : '#b9c0c6');
+        });
+    }
+
+    /**
+     * 驾驶台遥控时序 → 气动页电磁阀：
+     *   84 停车 / 86 正车换向 / 88 倒车换向 / 90 起动（线圈得电、阀位与下游气路由气路自行决定）
+     * 仅当操纵地点在**驾驶台**时由模型自动驱动；集控室 / 机旁仍按原手动 / 气路逻辑。
+     */
+    _syncRemoteSolenoids() {
+        const M = this.model;
+        if (!M || !M.remote || M.controlPos !== 'BRIDGE') return;
+        const r = M.remote;
+        [['v84', r.stop84], ['v86', r.ahead86], ['v88', r.astern88], ['v90', r.start90]].forEach(([k, on]) => {
+            const P = this._mv3Parts && this._mv3Parts[k];
+            if (P && P.shift !== !!on) this.setThreeWay(k, !!on);
+        });
+    }
+
+    /**
+     * 控制地点 / 辅车钟指示灯：
+     *  · **控制地点完全由 100 号阀（机旁 / 遥控）与 80 号阀（集控 / 驾控）决定**，
+     *    每帧写回模型（`controlFromValve = true` ⇒ 各面板的 GIVE / TAKE 一律不受理）；
+     *  · **辅车钟只做显示**，跟随模型 `engineMode`（第 1~3 页仍按原方式两步回令切换）。
+     */
+    _syncLamps() {
+        const M = this.model;
+        const L = this._geo.lamp;
+        if (!M || !L || !this._lampArc) return;
+        // ① 控制地点：100 号阀在机旁 ⇒ Local；遥控时 80 号阀集控 ⇒ ECR、驾控 ⇒ Bridge
+        M.controlFromValve = true;
+        const V = this._v5State || {};
+        const want = V.V5B ? 'LOCAL' : (V.V80 ? 'ECR' : 'BRIDGE');
+        if (M.controlPos !== want && M.setControlFromValve) M.setControlFromValve(want);
+        // ② 灯：底部弓形亮绿 = 当前
+        L.pos.forEach((o) => {
+            const on = (M.controlPos === o.key);
+            const arc = this._lampArc.pos[o.key];
+            const col = on ? '#0aaa20' : 'rgba(0,0,0,0)';
+            if (arc && arc._on !== on) { arc._on = on; arc.fill(col); }
+        });
+        L.mode.forEach((o) => {
+            const on = (M.engineMode === o.key);
+            const arc = this._lampArc.mode[o.key];
+            const col = on ? '#0aaa20' : 'rgba(0,0,0,0)';
+            if (arc && arc._on !== on) { arc._on = on; arc.fill(col); }
+        });
+    }
+
+    /** 电子调速器：按模型刷新阶段 / 给定 / 实际 / 油门开度指令 */
+    _syncGovernor() {
+        const M = this.model;
+        const P = this._geo.gov;
+        if (!M || !P || !this._govOut) return;
+        // 80 号阀位置 → 信号来源（集控位 ⇒ ECR、驾控位 ⇒ BRIDGE）
+        const src = (this._v5State && this._v5State.V80) ? 'ECR' : 'BRIDGE';
+        if (M.setGovSource) M.setGovSource(src);
+        const gv = M.governor || {};
+        const sp = (typeof gv.sp === 'number') ? gv.sp : 0;
+        const act = (typeof gv.act === 'number') ? gv.act : Math.abs(Number(M.rpm) || 0);
+        const out = Number(gv.out) || 0;
+        const PH = {
+            STOP: ['停车', '#6b7785'],
+            STARTING: ['起动', '#d99a00'],
+            FIRING: ['发火', '#e2601b'],
+            STABLE: ['稳定', '#1faa3c'],
+        };
+        const ph = PH[gv.phase] ? gv.phase : 'STOP';
+        this._govChip.fill(PH[ph][1]);
+        this._govChipTxt.text(ph === 'FIRING'
+            ? '发火 ' + Math.max(0, 6 - (gv.fireT || 0)).toFixed(1) + 's'
+            : PH[ph][0]);
+        this._govSp.text(sp.toFixed(1) + ' rpm');
+        // 实际转速按**带符号**显示（倒车为负值），不能只显示绝对值
+        this._govAct.text(((Number(M.rpm) || 0)).toFixed(1) + ' rpm');
+        this._govOut.text(out.toFixed(1) + ' %');
+        this._govBar.width(Math.max(0, Math.min(1, out / 110)) * 92);
+        this._govSrc.text('信号来源：' + (src === 'ECR' ? '集控台' : '驾控台') + '（80 号阀）');
     }
 
     // ═══════════════════════════════════════════════════════
@@ -3057,6 +4840,220 @@ export class Ac20PneumaticSystem extends BaseComponent {
         });
         mk('or-valve', G.sv.x - 14, G.sv.y - 20, G.sv.w + 28, G.sv.h + 40, () => this._tip('或门阀：起动指令与慢转指令相“或”'));
 
+        // 泵下方：调油手轮拖动（完全照搬机旁操纵台 lc-b 的实现）
+        {
+            const E = G.pumpExt;
+            const hit = this.addClickablePart('fuel-wheel',
+                E.wheel.cx - E.wheel.r - 6, E.wheel.cy - E.wheel.r - 6,
+                (E.wheel.r + 6) * 2, (E.wheel.r + 6) * 2);
+            this._fwAngle = -135;
+            this._fwDrag = false;
+            this._applyFuelWheel = () => {
+                const st = this.sys && this.sys.stage;
+                const ptr = st && st.getPointerPosition ? st.getPointerPosition() : null;
+                if (!ptr) return;
+                if (!M.localMan.lockA) return;                       // A 未松开：手轮被锁住
+                const lo = this.group.getAbsoluteTransform().copy().invert().point(ptr);
+                const dx = lo.x - E.wheel.cx, dy = lo.y - E.wheel.cy;
+                const deg = (Math.atan2(dx, -dy) * 180) / Math.PI;    // 0 = 正上
+                if (Math.abs(deg) > 135) return;                      // 下方死角：挡住
+                if (Math.abs(deg - this._fwAngle) > 90) return;       // 禁止跨死角跳变
+                this._fwAngle = deg;
+                M.setFuelWheelAngle(deg);
+                this._redraw();
+            };
+            hit.on('mousedown touchstart', (e) => {
+                if (e && e.cancelBubble !== undefined) e.cancelBubble = true;
+                if (!M.localMan.lockA) return;
+                this._fwDrag = true;
+                if (this.group.draggable) this.group.draggable(false);
+                this._applyFuelWheel();
+            });
+            hit.on('click tap', (e) => {
+                if (e && e.evt) return;                               // 真实点击由拖动处理
+                if (!M.localMan.lockA) return;
+                M.setFuelHandwheel(Math.min(100, (M.localMan.fuel || 0) + 10));
+                this._redraw();
+            });
+            const stg = this.sys && this.sys.stage;
+            if (stg) {
+                stg.on('mousemove touchmove', () => { if (this._fwDrag) this._applyFuelWheel(); });
+                stg.on('mouseup touchend', () => {
+                    if (!this._fwDrag) return;
+                    this._fwDrag = false;
+                    if (this.group.draggable) this.group.draggable(true);
+                });
+            }
+        }
+
+        // 泵下方：遥控 / 机旁按钮
+        {
+            const E = G.pumpExt;
+            mk('fuel-remote', E.remote.x - 4, E.remote.y - 4, E.remote.w + 8, E.remote.h + 8, () => {
+                if (!M) return;
+                // 压紧手轮顺时针转到右下 135°，拉杆随之后移与执行器接触，到位后切回遥控
+                this._animateImpact(135, () => {
+                    M.setBlockingArm('REMOTE');
+                    M.setLockHandleA(false);
+                });
+            });
+            mk('fuel-local', E.local.x - 4, E.local.y - 4, E.local.w + 8, E.local.h + 8, () => {
+                if (!M) return;
+                // 压紧手轮逆时针转到左下 135°（拉杆随之前移），**到位后**才切锁定臂与锁紧手柄
+                this._animateImpact(-135, () => {
+                    M.setBlockingArm('EMERGENCY');
+                    M.setLockHandleA(true);
+                });
+            });
+        }
+
+        // 集控台主机操纵手柄：−60°…+75° 连续拖动，松手按区吸附
+        if (G.ectel) {
+            const T = G.ectel;
+            const hit = this.addClickablePart('ectel', T.cx - T.r, T.cy - T.r, T.r * 2, T.r);   // 只保留上半部分
+            this._ectelAngle = T.aStop;                  // 默认停在停车区（向左 55°）
+            if (this._ectelG) this._ectelG.rotation(this._ectelAngle);
+            this._ectelDrag = false;
+            const apply = () => {
+                const st = this.sys && this.sys.stage;
+                const ptr = st && st.getPointerPosition ? st.getPointerPosition() : null;
+                if (!ptr) return;
+                const lo = this.group.getAbsoluteTransform().copy().invert().point(ptr);
+                const deg = (Math.atan2(lo.x - T.cx, -(lo.y - T.cy)) * 180) / Math.PI;
+                this._ectelAngle = Math.max(T.a0, Math.min(T.a1, deg));
+                this._applyEcrFromHandle(this._ectelAngle);      // 手柄一动，集控台转速指令随即跟随
+                if (this._ectelG) this._ectelG.rotation(this._ectelAngle);
+                this._redraw();
+            };
+            const settle = () => {
+                const a = this._ectelAngle;
+                let target;
+                if (a <= -50) target = T.aStop;              // 停车区 → 左 55°
+                else if (a <= -40) target = T.aStart;        // 起动区 → 左 45°
+                else target = a;                             // 调速区 → 保持
+                this._ectelAngle = target;
+                if (this._ectelG) this._ectelG.rotation(target);
+                // 执行动作
+                if (target === T.aStop) {
+                    this._applyEcrFromHandle(target);          // 停车位：给定 0、startLever 清除
+                } else if (target === T.aStart) {
+                    this._applyEcrFromHandle(target);          // 起动位：startLever = true（调速器显示「起动」）
+                    if (M && M.startEngine && !M.running && !M.starting) M.startEngine(false);
+                } else {
+                    this._applyEcrFromHandle(target);
+                }
+                this._redraw();
+            };
+            hit.on('mousedown touchstart', (e) => {
+                if (e && e.cancelBubble !== undefined) e.cancelBubble = true;
+                this._ectelDrag = true;
+                this._ectelMoved = false;                 // 仅点击不动时不改变位置
+                if (this.group.draggable) this.group.draggable(false);
+            });
+            const stg2 = this.sys && this.sys.stage;
+            if (stg2) {
+                stg2.on('mousemove touchmove', () => { if (this._ectelDrag) { this._ectelMoved = true; apply(); } });
+                stg2.on('mouseup touchend', () => {
+                    if (!this._ectelDrag) return;
+                    this._ectelDrag = false;
+                    if (this.group.draggable) this.group.draggable(true);
+                    if (this._ectelMoved) settle();       // 只是点击则保持原角度
+                    this._ectelMoved = false;
+                });
+            }
+        }
+
+        // 慢转选择转换开关：两档，点任一侧即切换（正常 ⇄ 慢转）
+        if (G.knobSlow) {
+            const K = G.knobSlow;
+            const hk = this.addClickablePart('knob-slow', K.cx - K.R, K.cy - K.R, K.R * 2, K.R * 2);
+            hk.on('click tap', (e) => {
+                this.toggleSlowKnob();
+                if (e && e.cancelBubble !== undefined) e.cancelBubble = true;
+            });
+        }
+
+        // 换向车钟：三档手柄（倒车 ← 停车 → 正车），点击左 / 右半区各走一档，到端点不循环
+        if (G.ecRev) {
+            const E = G.ecRev;
+            const hk = this.addClickablePart('ec-rev',
+                E.cx - E.r - 6, E.top - 6, E.r * 2 + 12, (E.bodyY + E.bodyH) - E.top + 12);
+            hk.on('click tap', (e) => {
+                let dir = 1;                                  // 程序化点击默认向右（正车方向）
+                const st = this.sys && this.sys.stage;
+                const ptr = st && st.getPointerPosition ? st.getPointerPosition() : null;
+                if (ptr) {
+                    const lo = hk.getAbsoluteTransform().copy().invert().point(ptr);
+                    dir = lo.x >= hk.width() / 2 ? 1 : -1;
+                }
+                this.stepEcRev(dir);
+                if (e && e.cancelBubble !== undefined) e.cancelBubble = true;
+            });
+        }
+
+
+        // 63 / 64 号阀：手动按住 ⇒ 下位，松开还原
+        ['v63', 'v64'].forEach((k) => {
+            const b = G[k];
+            if (!b) return;
+            const hk = this.addClickablePart('hold-' + k, b.x - 6, b.y - 6, b.w + 12, b.h + 12);
+            hk.on('mousedown touchstart', (e) => {
+                if (e && e.cancelBubble !== undefined) e.cancelBubble = true;
+                if (k === 'v63') this._v63Hold = true; else this._v64Hold = true;
+                this._mechSt[k] = { up: false, pressed: true };
+                this._mech3Way();
+            });
+            hk.on('mouseup touchend mouseleave', () => {
+                if (k === 'v63') this._v63Hold = false; else this._v64Hold = false;
+                this._mechSt[k] = { up: true, pressed: false };
+                this._mech3Way();
+            });
+        });
+
+        // 127 号阀：点击切换阀位
+        mk('v127', G.v127.x - 20, G.v127.y - 20, 44, 90, () => this.toggleThreeWay('v127'));
+
+        // 识别用部件（无点击动作，仅供工作流箭头定位）：
+        //   115 = 盘车机联锁阀（盘车机左侧机械两位三通）、25 = 正常停车阀（23 号阀上方）
+        if (G.mechValve) mk('v115', G.mechValve.x - 6, G.mechValve.y - 8, G.mechValve.w + 12, G.mechValve.h + 16, null);
+        if (G.v25) mk('v25', G.v25.x - 8, G.v25.y - 8, G.v25.w + 16, G.v25.h + 16, null);
+        //   10 = 正车控制阀、11 = 倒车控制阀（均竖置绘制，热区按旋转后的包围盒）
+        ['v10', 'v11'].forEach((k) => {
+            const b = G[k];
+            if (!b) return;
+            const cfg = MECH_VALS.find((v) => v.key === k) || {};
+            const rot9 = (Math.abs(cfg.rot || 0) % 180) === 90;
+            const w = rot9 ? b.h : b.w, h = rot9 ? b.w : b.h;
+            mk(k, b.x + (b.w - w) / 2 - 5, b.y + (b.h - h) / 2 - 5, w + 10, h + 10, null);
+        });
+        //   33 = 起动指令输出阀、26 = 空气分配器控制阀、32 = 油气并进控制阀（单向节流阀）
+        ['v33', 'v26'].forEach((k) => {
+            const b = G[k];
+            if (b) mk(k, b.x - 8, b.y - 8, b.w + 16, b.h + 16, null);
+        });
+        if (G.v33Vent && G.v33Vent.throttle) {
+            const th = G.v33Vent.throttle;
+            const air = G.v33Vent.air || { cx: th.x + th.w + 20, cy: th.y + th.h, r: 5 };
+            const x0 = th.x - 6, y0 = th.y - 10;
+            mk('v32', x0, y0, (air.cx + 10) - x0, (th.y + th.h + 16) - y0, null);
+        }
+        //   高压油泵（含齿条 / 泄油阀 / 喷油量柱）
+        if (G.pump) {
+            const p0 = G.pump;
+            mk('fuel-pump', p0.x - 44, p0.y - 10, p0.w + 96, p0.h + 34, null);
+        }
+        //   燃油泵换向凸轮（活塞 + 随动杆 + 滚轮 整块）
+        if (G.fp) {
+            const F = G.fp;
+            const x0 = Math.min(F.brX, F.cylX) - 6, y0 = Math.min(F.brY, F.cylY) - 6;
+            const x1 = Math.max(F.brX + F.brW, F.cylX + F.cylW) + 6;
+            const y1 = Math.max(F.brY + F.brH, F.cylY + F.cylH) + 6;
+            mk('fuel-cam', x0, y0, x1 - x0, y1 - y0, null);
+        }
+
+        // 40 号阀：点击切换阀位（84 的复制件）
+        mk('v40', G.v40.x - 46, G.v40.y - 46, G.v40.w + 70, G.v40.h + 80, () => this.toggleThreeWay('v40'));
+
         // 84 / 86 / 88 / 90：点击切换阀位（同一套交互）
         ['v84', 'v86', 'v88', 'v90'].forEach((k) => {
             const b = G[k];
@@ -3067,7 +5064,8 @@ export class Ac20PneumaticSystem extends BaseComponent {
         MECH_VALS.forEach((v) => {
             if (v.noHit) return;
             const b = G[v.geo];
-            const hit = this.addClickablePart(v.key, b.x - 6, b.y - 30, b.w + 12, b.h + 36);
+            const hitTop = (v.key === 'v64') ? b.y - 8 : b.y - 30;   // 64 的上沿原会盖住调速手柄扇面
+            const hit = this.addClickablePart(v.key, b.x - 6, hitTop, b.w + 12, b.h + 36 - (b.y - 8 - hitTop));
             const press = (e) => {
                 if (e && e.cancelBubble !== undefined) e.cancelBubble = true;
                 // 自锁型（102）：按下即到上位并**永久保持**（引出线保持缩短），再按不复位；
@@ -3123,6 +5121,59 @@ export class Ac20PneumaticSystem extends BaseComponent {
             }
         }
 
+        // ── 驾驶台车钟（2/3 复制件）：按住拖动 ⇒ 改写驾驶台车令（与第 1 页车钟共用同一模型）──
+        if (G.btel) {
+            const B = G.btel;
+            const hit = this.addClickablePart('btel', B.x, B.y, B.w, B.h);
+            if (hit) this._killPartBg(hit);
+            if (hit) hit.on('click tap', (e) => { if (e && e.cancelBubble !== undefined) e.cancelBubble = true; });
+            const toLocal = () => {
+                const s2 = (this.sys && this.sys.stage) || (hit && hit.getStage && hit.getStage());
+                const ptr = s2 && s2.getPointerPosition ? s2.getPointerPosition() : null;
+                if (!ptr) return null;
+                return this.group.getAbsoluteTransform().copy().invert().point(ptr);
+            };
+            const apply = (lo) => {
+                const B0 = this._geo.btel;
+                if (!B0 || !M) return;
+                const ry = (lo.y - B0.y) / B0.ky;                // 车钟本地（未缩放）y
+                const ratio = Math.max(0, Math.min(1, (ry - 70) / (10 * 24)));
+                if (M.setLeverContinuous) M.setLeverContinuous(posToRpm(ratio * 10), 'BRIDGE');
+            };
+            const move = () => { if (this._btelDrag) { const lo = toLocal(); if (lo) apply(lo); } };
+            const up = () => {
+                if (!this._btelDrag) return;
+                this._btelDrag = false;
+                this.group.draggable(true);
+                if (M && M.snapLeverAt) M.snapLeverAt('BRIDGE');
+            };
+            const down = () => {
+                if (!this.group.visible()) return;
+                const lo = toLocal();
+                const B0 = this._geo.btel;
+                if (!lo || !B0) return;
+                if (lo.x < B0.x - 4 || lo.x > B0.x + B0.w + 4) return;
+                if (lo.y < B0.y - 4 || lo.y > B0.y + B0.h + 4) return;
+                this._btelDrag = true;
+                this.group.draggable(false);
+                apply(lo);
+                // 首次按下时补挂舞台事件（初始化时组件可能尚未加入图层，getStage() 为空）
+                const s2 = (hit && hit.getStage && hit.getStage()) || (this.sys && this.sys.stage);
+                if (s2 && !this._btelBound) {
+                    this._btelBound = true;
+                    s2.on('mousemove.btel touchmove.btel', move);
+                    s2.on('mouseup.btel touchend.btel mouseleave.btel', up);
+                }
+            };
+            if (hit) hit.on('mousedown touchstart', (e) => { if (e && e.cancelBubble !== undefined) e.cancelBubble = true; down(); });
+        }
+        // 电子调速器面板：热区仅作部件标识（无操作）
+        if (G.gov) {
+            const P0 = G.gov;
+            const gh = this.addClickablePart('gov', P0.x - 40, P0.y - 40, P0.w + 80, P0.h + 50);
+            if (gh) this._killPartBg(gh);
+        }
+
         mk('turning-gear', G.tg.x, G.tg.y, G.tg.w, G.tg.h, () => {
             if (M.running || M.starting) return;          // 运行中：盘车机不切换、不反应
             M.toggleTurningGear();
@@ -3141,20 +5192,277 @@ export class Ac20PneumaticSystem extends BaseComponent {
         if (!M) return;
         const dt = 1 / 20;
 
+        // 慢转电磁阀（28）工作逻辑：
+        //   · 慢转开关在「正常」          ⇒ 一直没电
+        //   · 慢转开关在「慢转」+ 27 右位 ⇒ 一直有电
+        //   · 慢转开关在「慢转」+ 27 左位 ⇒ 得电 10 s 后失电（慢转完成），直到条件复位
+        if (G.knobSlow && this._mv3Parts && this._mv3Parts.abc2) {
+            const knobSlow = (this._knobSlow === 'SLOW');
+            const v27Left = !!(this._v5State && this._v5State.V5A);
+            let want = false;
+            if (!knobSlow) {
+                this._slowT = 0;
+                this._slowDone = false;
+            } else if (!v27Left) {
+                this._slowT = 0;
+                this._slowDone = false;
+                want = true;
+            } else {
+                if (!this._slowDone) {
+                    this._slowT = (this._slowT || 0) + dt;
+                    if (this._slowT >= 10) this._slowDone = true;
+                }
+                want = !this._slowDone;
+            }
+            if (!!this._mv3Parts.abc2.shift !== want) this.setThreeWay('abc2', want);
+        }
+
+        // 空气分配器换向凸轮：右腔有气 ⇒ 活塞向左（正车）；左腔有气 ⇒ 活塞向右（倒车）
+        if (G.adCam && this._adcPiston) {
+            const A = G.adCam;
+            const airL = this._airTest('adCamL'), airR = this._airTest('adCamR');
+            // 只有一个腔有气才驱动：右腔 ⇒ 活塞向左（正车）；左腔 ⇒ 活塞向右（倒车）
+            const drive = (airL && !airR) ? 1 : ((airR && !airL) ? 0 : null);
+            const step2 = dt / START_VALVE_TRAVEL_S;
+            if (drive !== null) {
+                if (this._adcDrive !== drive) {
+                    this._adcDrive = drive;
+                    this._adcStart = this._adcPos;          // 记录行程起点
+                }
+                this._adcPos += Math.max(-step2, Math.min(step2, drive - this._adcPos));
+                if (Math.abs(this._adcPos - drive) < 1e-9) {
+                    this._adcPos = drive;                   // 行程完成 ⇒ 端点即新起点
+                    this._adcStart = drive;
+                    this._adcDrive = null;
+                }
+            } else {
+                // 行程中途失去气源（两腔都没气 / 同时有气）⇒ 退回行程起点，不允许停在中间
+                const back = dt / 0.2;
+                const sp = (typeof this._adcStart === 'number') ? this._adcStart : 0;
+                this._adcPos += Math.max(-back, Math.min(back, sp - this._adcPos));
+                if (Math.abs(this._adcPos - sp) < 1e-9) { this._adcPos = sp; this._adcDrive = null; }
+            }
+            this._adcPos = Math.max(0, Math.min(1, this._adcPos));
+            const q = this._adcPos;
+            const px = A.pistX0 + A.travel * q;
+            this._adcPiston.x(px);
+            const pvx = A.pivot0.x + (A.pivot1.x - A.pivot0.x) * q;
+            this._adcRod.points([px, A.rodY, pvx, A.rodY]);
+            this._adcPivotDot.position({ x: pvx, y: A.rodY });
+            const bx = A.block0.x + (A.block1.x - A.block0.x) * q;      // 活塞右移 ⇒ 滑块左移
+            const by = A.block0.y + (A.block1.y - A.block0.y) * q;
+            this._adcBlock.position({ x: bx, y: by });
+            this._adcPinL.position({ x: bx - 14, y: by + (A.blockH - 14) / 2 });
+            this._adcPinR.position({ x: bx + A.blockW, y: by + (A.blockH - 14) / 2 });
+            this._adcLever.points([pvx, A.rodY, bx + A.blockW / 2, by]);
+            // 转动杆逆时针转动**碰到 55 号阀右端之后**才开始带着它同步移动
+            if (G.v55 && this._mechSt.v55) {
+                // 触发点：转动杆**右偏 10°** 时开始与 55 同步移动
+                const tipX = G.adCam.block0.x + G.adCam.blockW / 2;
+                const dyL = G.adCam.block0.y - A.rodY;
+                const pivotTouch = tipX + dyL * Math.tan((10 * Math.PI) / 180);  // 右偏 10° 对应的销轴 x
+                const qTouch = Math.max(0.05, Math.min(1,
+                    (pivotTouch - A.pivot0.x) / (A.pivot1.x - A.pivot0.x)));
+                const press55 = Math.max(0, Math.min(1, 1 - q / qTouch));        // 活塞左移越过该角度后一起动
+
+                // 56 号阀：活塞右移、杆左偏 10° 后开始同步移动，到最右压到底（工作于左位）
+                if (G.v56) {
+                    const pivotTouch56 = tipX - dyL * Math.tan((10 * Math.PI) / 180);
+                    const qTouch56 = Math.max(0, Math.min(0.95,
+                        (pivotTouch56 - A.pivot0.x) / (A.pivot1.x - A.pivot0.x)));
+                    const press56 = Math.max(0, Math.min(1, (q - qTouch56) / (1 - qTouch56)));
+                    this._mechSt.v56 = { up: press56 > 0.5, pressed: press56 > 0.5 };
+                    if (Math.abs(press56 - (this._v56Frac || 0)) > 0.02) {
+                        this._v56Frac = press56;
+                        this._mech3Way();
+                    }
+                }
+                this._mechSt.v55 = { up: press55 > 0.5, pressed: press55 > 0.5 };
+                if (Math.abs(press55 - (this._v55Frac || 0)) > 0.02) {
+                    this._v55Frac = press55;
+                    this._mech3Way();
+                }
+            }
+            const le = A.cylX + 2, re = A.cylX + A.cylW - 2;
+            this._adcFillL.visible(airL).x(le).width(Math.max(0, px - le));
+            this._adcFillR.visible(airR).x(px + A.pistW).width(Math.max(0, re - (px + A.pistW)));
+        }
+
+        // 空气分配器滚轮：随凸轮活塞连续移动
+        this._updateAdRoller();
+
+        // 燃油泵换向凸轮：右腔有气 ⇒ 活塞向左（正车）；左腔有气 ⇒ 活塞向右（倒车）
+        if (G.fp && this._fpPiston) {
+            const F = G.fp;
+            const airL = this._airTest('fpL'), airR = this._airTest('fpR');
+            const tgt = (airL && !airR) ? 1 : ((airR && !airL) ? 0 : this._fpPos);
+            const step = dt / START_VALVE_TRAVEL_S;
+            this._fpPos += Math.max(-step, Math.min(step, tgt - this._fpPos));
+            this._fpPos = Math.max(0, Math.min(1, this._fpPos));
+            const pos = this._fpPos;
+            const px = F.pistX0 + F.travel * pos;
+            this._fpPiston.x(px);
+            const pvX = F.pivot0.x + (F.pivot1.x - F.pivot0.x) * pos;
+            this._fpRod.points([px, F.rodY, pvX, F.rodY]);
+            this._fpPivotDot.position({ x: pvX, y: F.rodY });
+            const rx = F.roll0.x + (F.roll1.x - F.roll0.x) * pos;
+            const ry = F.roll0.y + (F.roll1.y - F.roll0.y) * pos;
+            this._fpArm1.points([pvX, F.rodY, F.elbow.x, F.elbow.y]);
+            this._fpArm2.points([F.elbow.x, F.elbow.y, rx, ry]);
+            this._fpRoller.position({ x: rx, y: ry });
+            const leftEdge = F.cylX + 2, rightEdge = F.cylX + F.cylW - 2;
+            this._fpFillL.visible(airL).x(leftEdge).width(Math.max(0, px - leftEdge));
+            this._fpFillR.visible(airR).x(px + F.pistW).width(Math.max(0, rightEdge - (px + F.pistW)));
+        }
+
         // 与机旁面板的 100 / 101 / 102 / 105 双向同步（模型为准）
         this._syncFromLocalModel();
+
+        // 换向车钟 → 模型：起动时按此判定正/倒车（车令为 0 的手柄「起动」位）
+        if (M) M.reverseSel = (this._ecrReverseDir() < 0);
 
         // 数值框已删除：无框时不刷新
         this._syncStartBlock();
         this._syncPipes();
 
+        // 驾驶台遥控：主机遥控系统自动操纵 84 / 86 / 88 / 90 四只电磁阀
+        this._syncRemoteSolenoids();
+
+        // 53 号机械控制调压阀：杠杆随喷油量摆动
+        this._syncV53();
+        // 127 号阀（停车电磁阀）：**停车故障未复位期间得电**（如滑油滤器脏堵 → 滑油低压自动停车），
+        //   阀位在「上位（导通）」⇒ 128 或门有气 ⇒ 泵顶泄油阀卸油、不喷油；
+        //   停车故障复位（车钟拉回 STOP、shutDown 解除）后自动失电、恢复喷油。
+        {
+            const want127 = !!M.shutDown;
+            const cur127 = !!(this._mv3Parts && this._mv3Parts.v127 && this._mv3Parts.v127.shift);
+            if (want127 !== cur127) this.setThreeWay('v127', want127);
+        }
+
+        // 40 号电磁阀：燃油凸轮在倒车 ⇒ 得电、工作于上位（VIT 改由 59 号减压阀定压，活塞回 50 %）
+        {
+            const camAst = (M._camDir === -1) || !!(M.localMan && M.localMan.dir === 'ASTERN');
+            if (camAst !== this._v40Ast) {
+                this._v40Ast = camAst;
+                this.setThreeWay('v40', camAst);
+            }
+        }
+        // VIT 伺服装置：活塞随出口气压移动
+        this._syncVIT();
+
+        // 驾驶台车钟 + 电子调速器 + 控制地点 / 辅车钟指示灯
+        this._syncBridgeTelegraph();
+        this._syncGovernor();
+        this._syncLamps();
+
         // 控制气源 / 起动指令变化时重算或门阀与两只控制阀
         const sup = this._airTest('mech');
         const cmd = this._airTest('startCmd');
-        if (sup !== this._lastSupply || cmd !== this._lastCmd) {
+        const p85 = this._airTest('v85Out');
+        if (sup !== this._lastSupply || cmd !== this._lastCmd || p85 !== this._lastP85) {
             this._lastSupply = sup;
             this._lastCmd = cmd;
+            this._lastP85 = p85;
             this._updateShuttle();
+        }
+
+        // 泵下方组件与机旁操纵台同步
+        {
+            const L = M.localMan || {};
+            const E = G.pumpExt;
+            if (this._fuelNeedleG) this._fuelNeedleG.rotation(Number(L.bAngle) || 0);
+            if (typeof L.bAngle === 'number') this._fwAngle = L.bAngle;
+            // 油门归谁：**只有操纵地点在机旁（100 号阀机旁）且锁定臂在应急**时才由调油手轮控制；
+            // 集控室 / 驾驶台操纵时一律由电子调速器控制喷油（否则推车令会断油、起动失败）
+            const isLocal = !!(M.isFuelLocal && M.isFuelLocal()) && M.controlPos === 'LOCAL';
+            if (this._v63Rod && G.ectel && G.v63) {
+                const T0 = G.ectel, V0 = G.v63;
+                const ang = this._ectelAngle;
+                const inStart = ang > -50 && ang <= -40;
+                const inStopOrStart = ang <= -40;       // 停车区 + 起动区 ⇒ 上位（停车信号）
+                const rx = V0.x + V0.w / 2, ry = V0.y - 33;   // 小矩形顶边（压在机械端小圆上）
+                // 63：连线不动，小矩形在起动区向下「生长」一个阀位
+                this._v63Rod.y(ry - 4);
+                this._v63Rod.height(inStart ? 8 + V0.h / 2 : 8);
+                this._v63Link.points([T0.cx, T0.cy, rx, ry]);
+                // 64：扇形末端推杆（上边中点落在末端点），停止 / 起动区向下延伸
+                if (this._v64Rod && G.v64) {
+                    const V1 = G.v64, T1 = G.ectel;
+                    const rad1 = (T1.a1 * Math.PI) / 180;
+                    const ax1 = T1.cx + T1.r * Math.sin(rad1), ay1 = T1.cy - T1.r * Math.cos(rad1);
+                    this._v64Rod.x(ax1 - 6);
+                    this._v64Rod.y(ay1);
+                    this._v64Rod.height(inStopOrStart ? 8 + V1.h / 2 : 8);
+                }
+                // 阀位：63 起动区⇒上位；64 停止/起动区⇒下位（调速区⇒上位）；手动按住时强制下位
+                const want63 = this._v63Hold ? false : inStart;
+                if (this._mechSt.v63 && this._mechSt.v63.up !== want63) {
+                    this._mechSt.v63 = { up: want63, pressed: !!this._v63Hold };
+                    this._mech3Way();
+                }
+                const want64 = this._v64Hold ? false : inStopOrStart;   // 停车区 / 起动区 ⇒ 上位
+                if (this._mechSt.v64 && this._mechSt.v64.up !== want64) {
+                    this._mechSt.v64 = { up: want64, pressed: !!this._v64Hold };
+                    this._mech3Way();
+                }
+            }
+
+            if (this._cylPiston && G.cyl) {
+                const C = G.cyl;
+                const rpm = Math.abs(Number(M.rpm) || 0);
+                this._cylPhase = ((this._cylPhase || 0) + (rpm / 68) * Math.PI * 2 * 1.2 * 0.34 * (1 / 20)) % (Math.PI * 2);   // 速度缩到 1/3
+                const ph = this._cylPhase;
+                const topY = C.y + 6;
+                const py = topY + (C.stroke * (1 - Math.cos(ph))) / 2;     // 上止点 → 下止点
+                this._cylPiston.y(py);
+                const px = C.x + C.w / 2;
+                this._cylRod.points([px, py + C.pistonH, px, C.crankY]);
+                // 曲柄：绕曲轴中心旋转
+                const cx0 = px, cy0 = C.crankY;
+                const ang = ph + Math.PI;
+                this._cylCrank.points([cx0, cy0, cx0 + Math.sin(ang) * C.crankR, cy0 - Math.cos(ang) * C.crankR]);
+                this._cylPin.position({ x: cx0 + Math.sin(ang) * C.crankR, y: cy0 - Math.cos(ang) * C.crankR });
+                if (this._cylRpmTxt) this._cylRpmTxt.text(String(Math.round(Number(M.rpm) || 0)));   // 倒车显示负值
+                // 火焰：贴在活塞上，活塞下行时增大、上行时熄灭
+                //  · 起动空气带转阶段（≤25 rpm）不喷油、不燃烧；
+                //  · 转速 > 25 rpm 且高压油泵有喷油量 ⇒ 自行点火燃烧（断开主起动阀后仍自持）
+                const down = Math.sin(ph);
+                const fuelEff = rpm > 25 ? (this._pumpOut || 0) : 0;
+                const burning = fuelEff > 0 && down > 0.05;
+                this._cylFlame.visible(burning);
+                if (burning) {
+                    this._cylFlame.position({ x: px, y: py });
+                    const k = 0.45 + down * 0.75;
+                    this._cylFire1.radius(12 * k).y(-6 * k);
+                    this._cylFire2.radius(6 * k).y(-9 * k);
+                }
+            }
+
+            // 油门开度：**电动执行器遥控 ⇒ 直接由电子调速器的油门开度指令控制**（拉杆 / 齿条刻度 / 喷油柱全都跟随）；
+            //           机旁应急 ⇒ 调油手轮 B 的油量
+            const govOut = (M.governor && typeof M.governor.out === 'number') ? M.governor.out : 0;
+            const fuelPct = Math.max(0, Math.min(100, isLocal ? (Number(L.fuel) || 0) : govOut));
+            if (this._leverTopDot && this._leverRod && this._fuelRod) {
+                const topX = E.lever.x - (E.lever.x - E.lever.x1) * (fuelPct / 100);
+                this._leverTopDot.x(topX);
+                this._leverRod.points([topX, E.lever.y0, E.lever.x1, E.lever.y1]);
+                this._fuelRod.points(this._rackPoints(topX, G.pump.x + (G.pump.w / 80) * 5, E.lever.y0));
+            }
+            if (this._leverDash) {
+                const tx = isLocal ? (E.wheel.cx - E.wheel.r) : E.act.x;
+                const ty = isLocal ? E.wheel.cy : (E.act.y + E.act.h / 2);
+                this._leverDash.points([E.lever.x1, E.lever.y1, tx, ty]);
+            }
+            if (this._remoteLamp) this._remoteLamp.fill(isLocal ? '#3f8f4a' : '#46ff7d');
+            if (this._localLamp) this._localLamp.fill(isLocal ? '#ffff3c' : '#8a7d1c');
+            if (this._actLamp) this._actLamp.fill(isLocal ? '#c8cccc' : '#46ff7d');
+            if (this._pumpRackVal !== fuelPct) { this._pumpRackVal = fuelPct; }
+        }
+
+        // 高压油泵：齿条 / 卸油气压变化时刷新
+        {
+            const sigP = `${this._pumpRackVal}|${this._airTest('pumpAir')}|${this._airTest('v84Out')}`;
+            if (sigP !== this._pumpSig) { this._pumpSig = sigP; this._syncPump(); }
         }
 
         // 空气分配器：控制口气压 / 正倒车变化时重绘
@@ -3172,6 +5480,7 @@ export class Ac20PneumaticSystem extends BaseComponent {
         {
             const ctrlAd = this._airTest('v117Out');
             const inAd = this._airTest('v26Out');
+            this._adWorking = !!(ctrlAd && inAd);          // 分配器在工作（1 号气缸起动阀周期性来气）
             if (ctrlAd && inAd) {
                 this._adT = ((this._adT || 0) + dt) % 4;
                 this._adOut = this._adT < 1;
@@ -3181,6 +5490,29 @@ export class Ac20PneumaticSystem extends BaseComponent {
             }
         }
         this._syncCylPiston(this._airTest('adOut'));
+        // 1 号气缸起动阀在工作 → 同步给模型：操纵权在机旁时由起动空气把主机缓慢带到 35 rpm（FWE 亦可）
+        if (M && M.setCylStartAir) M.setCylStartAir(!!this._adWorking);
+        // 起动许可：**集控室换向车钟不在停车位**（有正/倒车方向）或 **1 号气缸起动阀在工作**（机旁应急起动）。
+        // 换向车钟在停车 + 气缸起动阀没气 ⇒ 起动空气送不到气缸，主机不能起动。
+        // 驾驶台遥控时由遥控系统自动换向，不受集控室换向车钟限制
+        if (M) {
+            // 机旁操纵时由**机旁换向手柄（105）**给方向，不再要求集控室换向车钟离开停车位
+            const locDir = (M.controlPos === 'LOCAL' && M.localMan && M.localMan.dir !== 'STOP');
+            M.startPermit = (M.controlPos === 'BRIDGE') || (this._ecRevPos !== 'STOP') || !!this._adWorking || locDir;
+        }
+        // 或门阀 50 输出有气 ⇒ 车令与（空气分配器 / 燃油）凸轮位置一致，供驾驶台遥控时序判断
+        if (M) M.v50Air = this._airTest('v50Out');
+        // 实际喷油量同步给模型：卸油阀（128）动作 ⇒ 0 %，模型据此限制「不燃烧只能到 35 rpm」
+        if (M && M.setFuelInject) M.setFuelInject(this._pumpOut || 0);
+        // 28 号慢转电磁阀通电状态也同步给模型（通电 ⇒ 主起动阀不工作、只经慢转阀带转，3 s 到 5 rpm）
+        if (M && M.setSlowTurnPower) M.setSlowTurnPower(!!(this._mv3Parts && this._mv3Parts.abc2 && this._mv3Parts.abc2.shift));
+
+        // 69 号阀：入口失气后出口保持 3 s（延时失气，与 104 同一套）
+        {
+            const dt60 = 1 / 20;
+            if (this._airTest('v64Out')) this._t69 = 3;
+            else if ((this._t69 || 0) > 0) this._t69 = Math.max(0, this._t69 - dt60);
+        }
 
         // 104 号阀：入口失气后出口保持 3 s（延时失气）
         {
@@ -3195,6 +5527,46 @@ export class Ac20PneumaticSystem extends BaseComponent {
             const wantUp38 = !pilot38;
             if (this._mechSt.v38 && this._mechSt.v38.up !== wantUp38) {
                 this._mechSt.v38 = { up: wantUp38, pressed: false };
+                this._mech3Way();
+            }
+        }
+
+        // 14 / 15 号阀：与 10 同一套（弹簧常保上位；下端先导口有气 ⇒ 压到下位）
+        ['v14', 'v15'].forEach((k) => {
+            const pilot = this._airTest(k + 'Pilot');
+            const wantUp = !pilot;
+            if (this._mechSt[k] && this._mechSt[k].up !== wantUp) {
+                this._mechSt[k] = { up: wantUp, pressed: false };
+                this._mech3Way();
+            }
+        });
+
+        // 10 号阀：与 11 同一套
+        {
+            const pilot10 = this._airTest('v10Pilot');
+            const wantUp10 = !pilot10;
+            if (this._mechSt.v10 && this._mechSt.v10.up !== wantUp10) {
+                this._mechSt.v10 = { up: wantUp10, pressed: false };
+                this._mech3Way();
+            }
+        }
+
+        // 11 号阀：与 37 同一套（弹簧常保上位；下端先导口有气 ⇒ 压到下位并上移一格）
+        {
+            const pilot11 = this._airTest('v11Pilot');
+            const wantUp11 = !pilot11;
+            if (this._mechSt.v11 && this._mechSt.v11.up !== wantUp11) {
+                this._mechSt.v11 = { up: wantUp11, pressed: false };
+                this._mech3Way();
+            }
+        }
+
+        // 37 号阀：与 33 同一套（弹簧常保上位；下端先导口有气 ⇒ 压到下位并上移一格）
+        {
+            const pilot37 = this._airTest('v37Pilot');
+            const wantUp37 = !pilot37;
+            if (this._mechSt.v37 && this._mechSt.v37.up !== wantUp37) {
+                this._mechSt.v37 = { up: wantUp37, pressed: false };
                 this._mech3Way();
             }
         }

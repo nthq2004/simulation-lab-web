@@ -59,6 +59,13 @@ const BLOW_RPM = 20;            // 冲车：用起动空气把主机转到 20 rp
 const BLOW_RATE = 2;            // 冲车加速率（rpm/s）
 const SLOWTURN_RPM = 5;         // 慢转起动：很低的转速
 const SLOWTURN_RATE = 2;        // 慢转升速率（rpm/s）
+const LOCAL_AIR_RPM = 35;       // 机旁：气缸起动阀来气时由起动空气带到的最高转速
+const LOCAL_AIR_RATE = 1.5;     // 机旁起动空气带转的升速率（rpm/s）：0 → 35 约 23 s（缓慢）
+const LOCAL_SLOW_RPM = 5;       // 慢转电磁阀通电时：主起动阀不工作，起动空气只经慢转阀带转
+const LOCAL_SLOW_SEC = 3;       // 慢转时 0 → 5 rpm 用 3 s，之后保持 5 rpm 不变
+// 机旁调油手轮油量 → 稳定转速：10 % → 21 rpm，90 % → 68 rpm（油量 < 10 % 熄火）
+const FUEL_RPM_LO = 10, FUEL_RPM_HI = 90;
+const FUEL_RPM_MIN = 21, FUEL_RPM_MAX = 68;
 
 /** 应急倒车判定：车钟从 NAV FULL 直接拉到该值及以下（倒车全速 −51 / EM'CY ASTERN −55）即触发 */
 const CRASH_ASTERN_TO = -50.5;
@@ -66,6 +73,7 @@ const CRASH_ASTERN_TO = -50.5;
 /** 安保 / 减速动作的报警文案（按测点 id；照真机写法 L.O. 后不空格） */
 const SAFETY_TEXT = {
     'ME-LO-PR-SW': 'MAIN L.O. LOW-LOW PRESS',
+    'ME-LO-FLT': 'MAIN L.O. LOW-LOW PRESS',          // 滑油滤器脏堵 → 滑油低压停车
     'CW-PS': 'JACKET C.F.W. INLET PRESS LOW',
     'CW-T': 'JACKET C.F.W. OUTLET TEMP HIGH',
     'ME-LO-T': 'MAIN L.O.INLET TEMP HIGH',
@@ -104,6 +112,9 @@ export function rpmToPos(rpm) {
 const START_DURATION = 3;   // 起动空气转车时长（s）：过长会让转速长时间卡在 ~10 rpm
 const VALVE_STROKE = 1;     // 主起动阀 / 慢转起动阀 开、关行程时间（s）：阀开到位后主机才开始升速
 const FIRE_RPM = 25;        // 发火转速（rpm）：转速升到该值以上，起动电磁阀 A 才失电
+const GOV_FIRE_HOLD = 6;    // 电子调速器：发火后保持起动喷油量的时间（s）
+const SELF_SUSTAIN_RPM = 25;   // 自持转速（rpm）：转速超过它，调速器才从「发火」转入「稳定」闭环
+const GOV_START_FUEL = 30;  // 电子调速器：发火后的起动喷油量（%）
 
 /** 起动空气压力低限（bar）：低于 2 MPa → START AIR PRESSURE LOW（报警 + 禁止起动 + Start Blocked） */
 export const START_AIR_MIN = 20;
@@ -152,6 +163,8 @@ export class AC600Solver {
         this.localSpeed = 0;               // 机旁调速手柄回 STOP
         this.modeReq = null;
         this.mistHigh = false;             // 曲轴箱油雾浓度高（故障设置注入）→ 延时后自动减速
+        this.loFilterClog = false;         // 滑油滤器脏堵（故障设置注入）→ 10 s 后滑油低压自动停车
+        this._loFltT = 0;                  // 滤器脏堵计时（s）
         this._mistSldT = 0;                // 油雾浓度高累计时长（s）
         this._mistPre = false;             // 油雾高预报警已发出
         this._mistSld = false;             // 油雾高已触发自动减速
@@ -166,6 +179,10 @@ export class AC600Solver {
         this._shdStopAck = false;
         this.startKnob = 'AUTO';
         this._airTurn = false;
+        this._cylTurn = false;             // 机旁：正由气缸起动阀的起动空气带转
+        this.slowTurnPower = false;        // 28 号慢转电磁阀是否通电（气动操纵系统页同步）
+        this._fuelCtrlOn = false;           // 机旁：调油手轮油量已接管转速（起动空气把转速带到 25 rpm 以上后）
+        this.cylStartAir = false;          // 1 号气缸起动阀有气（气动操纵系统页每帧同步）
         this._startAOn = false;
         this.tgCurrent = 0;
         this._tgDriven = false;
@@ -185,8 +202,8 @@ export class AC600Solver {
         this.specialModes = { deadband: false, fuelSetp: false, roughSea: false, shaftGen: false, conslFuel: false };
         // 机旁应急操纵台（AC 20 机旁面板）：默认「正常」位，各器具在初始位
         this.localMan = {
-            mode: 'EMERGENCY',  // 100 操作部位转换阀：默认在**机旁**（NORMAL / EMERGENCY）
-            stop: false,        // 102 停车阀（按下保持，101 起动阀才复位）
+            mode: 'NORMAL',     // 100 操作部位转换阀：默认在**遥控**（NORMAL / EMERGENCY）
+            stop: true,         // 102 停车阀：默认**压下**（按下保持，101 起动阀才复位）
             startHeld: false,   // 101 起动阀按住中（自复位，气动页与机旁面板共用）
             dir: 'AHEAD',       // 105 手动换向阀（两档）：AHEAD 正车 / ASTERN 倒车
             fuel: 0,            // B 油门调节手轮（0~100 %）
@@ -200,6 +217,19 @@ export class AC600Solver {
         // 各控制位置的车钟（互相独立）：BRIDGE / ECR / LOCAL —— 默认全部在 STOP
         const STOP_RPM = TELEGRAPH[5].rpm;        // STOP 档（索引 5）
         this.leverRpm = { BRIDGE: STOP_RPM, ECR: STOP_RPM, LOCAL: STOP_RPM };
+        // 电子调速器：输出油门开度指令（气动操纵系统页右侧 → 电动执行器）
+        this.govSource = 'BRIDGE';        // 80 号阀：集控位 ⇒ ECR、驾控位 ⇒ BRIDGE（由气动页同步）
+        this.controlFromValve = false;    // true ⇒ 控制地点由气动页 100 / 80 号阀决定（禁止 GIVE / TAKE）
+        this.startPermit = null;          // 起动许可（气动页每帧同步）：换向车钟不在停车位 或 气缸起动阀在工作
+        // 主机遥控系统（驾驶台）自动操纵时序 —— 驱动气动页 84 / 86 / 88 / 90 电磁阀
+        this.remote = { stop84: false, ahead86: false, astern88: false, start90: false, reversing: false };
+        this._camDir = 0;                 // 空气分配器凸轮 / 燃油凸轮当前方向：1 正车 / −1 倒车 / 0 未定
+        this.v50Air = null;               // 或门阀 50 输出有气（气动页每帧同步）：代表车令与凸轮位置一致
+        this._revT = 0;                   // 换向计时（s）
+        this.startLever = false;          // 调速手柄在「起动」位（气动页每帧同步）
+        this._startLeverPrev = false;     // 上一帧的手柄位置（判断「起动 → 调速区」的无扰切换）
+        this.fuelInject = null;           // 实际喷油量 %（气动页每帧同步）；0 ⇒ 不燃烧，转速只能靠起动空气
+        this.governor = { out: 0, phase: 'STOP', fireT: 0, fired: false, integ: 0, sp: 0, act: 0 };
         this.leverIdx = 5;                  // 当前控制位置（机旁）车钟档位：STOP
         this.leverPos = 5;                  // 当前控制位置车钟的连续位置（0 = NAV FULL，10 = EM'CY ASTERN）
         this.rpmCmd = 0;                    // 车令 = STOP
@@ -285,7 +315,11 @@ export class AC600Solver {
         this._shdStopAck = false;          // 停车后车钟被人工拉回 STOP（自动停车产生的 rpmCmd=0 不算）
         this.startKnob = 'AUTO';           // 机旁起动旋钮：BLOW 冲车 / AUTO 自动 / SLOW 慢转起动
         this._startAOn = false;            // 起动电磁阀 A 保持得电（起动全过程 → 到发火转速才失电）
-        this._airTurn = false;             // 是否正由起动空气带转（冲车 / 慢转）
+        this._airTurn = false;             // 是否正由起动空气带转（冲车 / 慢转 / 机旁气缸起动阀）
+        this._cylTurn = false;             // 机旁：正由气缸起动阀的起动空气带转
+        this.slowTurnPower = false;        // 28 号慢转电磁阀通电
+        this._fuelCtrlOn = false;           // 机旁：调油手轮接管转速
+        this.cylStartAir = false;          // 1 号气缸起动阀有气
         this.tgCurrent = 0;            // 盘车机电机电流（A）：不转 0 / 脱开空转很小 / 合上带主机很大
         this._tgDriven = false;        // 本轮是否由盘车机带动主机转动
         this.emStopCoverOpen = false;  // 玻璃盖是否上翻打开
@@ -317,6 +351,7 @@ export class AC600Solver {
         this._cmdHold = 0;           // 车令保持不变的时长：拖车钟途中不自动起动（避免"拖过倒车区就反向起动"）
         this._lastCmdVal = 0;
         this._startDir = 1;          // 本次起动的转向（+1 正车 / −1 倒车，按车令符号）
+        this.reverseSel = false;     // 换向车钟已选「倒车」且车钟入口有气（由气动页每帧写）
         this.activeLimiter = '';     // 当前正在执行的限制（主页右下角显示）
         this.stoppedTime = 0;              // 停机累计时长（s）—— 超过 slow turning 门槛则下次起动先慢转
         this.slowTurnStopMin = 20;         // 激活慢转的停机时间（min）
@@ -384,6 +419,13 @@ export class AC600Solver {
         this.transferReq = null;
         this.engineMode = 'SEA';
         this.leverRpm = { BRIDGE: NAV_FULL, ECR: NAV_FULL, LOCAL: NAV_FULL };
+        // 电子调速器：**直接初始化到「稳定」闭环**（不经过「起动」「发火 6 s」），
+        // 油门开度取稳态值 22 + 0.9×给定（68 rpm ⇒ 83.2 %）
+        this.governor = {
+            out: Math.round((22 + NAV_FULL * 0.9) * 10) / 10,
+            phase: 'STABLE', fireT: GOV_FIRE_HOLD, fired: true,
+            integ: 0, sp: NAV_FULL, act: NAV_FULL,
+        };
         this.localSpeed = NAV_FULL;
         this.leverIdx = 0;
         this.leverPos = 0;
@@ -442,6 +484,8 @@ export class AC600Solver {
         this.crashAsternOn = false;
 
         this.mistHigh = false;                     // 曲轴箱油雾浓度高（故障）清除
+        this.loFilterClog = false;                 // 滑油滤器脏堵（故障）清除
+        this._loFltT = 0;
         this._mistSldT = 0;
         this._mistPre = false;
         this._mistSld = false;
@@ -477,15 +521,184 @@ export class AC600Solver {
 
     get lever() { return TELEGRAPH[clamp(this.leverIdx, 0, TELEGRAPH.length - 1)]; }
 
-    /** 调速器输出（燃油指数 %）—— 用主机负荷近似 */
-    get fuelIndex() { return Math.max(0, Math.min(110, this.load)); }
+    /**
+     * 电动执行器是否处于遥控（油门由电子调速器控制）：
+     * **只有「操纵地点在机旁 + 锁定臂在应急」才归机旁调油手轮**；
+     * 操纵地点在集控室 / 驾驶台时，一律由电子调速器控制喷油（否则在集控室推车令会断油熄火）。
+     */
+    get govActive() { return !(this.isFuelLocal() && this.controlPos === CONTROL_POS.LOCAL); }
+
+    /** 调速器输出（燃油指数 %）：电动执行器遥控时遵循电子调速器指令，否则用主机负荷近似 */
+    get fuelIndex() {
+        if (this.govActive && this.governor && typeof this.governor.out === 'number') {
+            return Math.max(0, Math.min(110, this.governor.out));
+        }
+        return Math.max(0, Math.min(110, this.load));
+    }
+
+    /**
+     * 主机遥控系统（**驾驶台**）自动操纵时序 —— 驱动气动页四只电磁阀：
+     *   · **84 停车电磁阀**：车钟在 STOP、起动阻塞 / Eng. Not Ready / 自动停车 / 应急停车，
+     *     或**空气分配器凸轮·燃油凸轮方向与车钟不一致** ⇒ 得电（停车、断油）；
+     *   · **86 正车 / 88 倒车换向电磁阀**：转速 < 10 rpm 且凸轮方向与车钟不一致 ⇒ 得电换向，
+     *     1 s 后换向到位 ⇒ 对应电磁阀失电；
+     *   · **90 起动电磁阀**：上述条件都满足、且转速还没到发火转速 25 rpm ⇒ 得电，气缸起动阀工作、转速上升；
+     *   · 转速超过 25 rpm ⇒ 90 断电，改由电子调速器给 30 % 起动油量（保持 6 s），之后进入转速闭环。
+     */
+    _stepRemoteSeq(dt) {
+        const r = this.remote || (this.remote = {});
+        r.stop84 = false;
+        r.ahead86 = false;
+        r.astern88 = false;
+        r.start90 = false;
+        r.reversing = false;
+        if (this.controlPos !== CONTROL_POS.BRIDGE) { this._revT = 0; return; }   // 只有驾驶台遥控才自动驱动
+        const act = Math.abs(this.rpm);
+        const cmd = this.rpmCmd;
+        const cmdStop = Math.abs(cmd) < 0.5 || this.engineMode === 'FWE';
+        const notReady = this.startBlocked || !this.engineReady || this.shutDown
+            || this.emStopped || this.engineTripped;
+        const sign = (cmd > 0.5) ? 1 : ((cmd < -0.5) ? -1 : 0);
+        // ── 换向：**转速 < 10 rpm** 才实施换向，凸轮方向跟随车令（1 s 到位）──
+        if (!cmdStop && sign !== 0 && act < 10 && this._camDir !== sign) {
+            this._revT = (this._revT || 0) + dt;
+            if (this._revT >= 1) { this._camDir = sign; this._revT = 0; }
+            else r.reversing = true;
+        } else {
+            this._revT = 0;
+            if (sign !== 0 && this._camDir === 0) this._camDir = sign;
+        }
+        // ── 换向电磁阀：**只要手柄还在该车位就一直保持得电**（正车 86 / 倒车 88）──
+        if (!cmdStop && sign > 0) r.ahead86 = true;
+        if (!cmdStop && sign < 0) r.astern88 = true;
+        // ── 车令与凸轮是否一致：**或门阀 50 输出有气**，或模型凸轮方向已跟随车令 ──
+        // 凸轮方向已跟随车令 ⇒ 一致；方向未定时以**或门阀 50 输出有气**为准
+        const camOk = sign !== 0 && (this._camDir === sign || (this._camDir === 0 && this.v50Air === true));
+        // 不能起动的条件：车钟 STOP / 阻塞未备车 / 凸轮与车令不一致（换向中）
+        const blocked = cmdStop || notReady || !camOk;
+        const fired = !!(this.governor && this.governor.fired);
+        // ── 84 停车电磁阀：**手柄离开 STOP 也不失电**，上述条件成立 或 **尚未发火** 时一直保持得电
+        //    （换向 + 起动全程断油，只有转速升到发火转速才与 90 一起失电）
+        r.stop84 = blocked || !fired;
+        // ── 90 起动电磁阀：不阻塞、凸轮与车令一致、尚未发火 ⇒ 得电（起动空气带转）──
+        r.start90 = !blocked && !fired && act < LOCAL_AIR_RPM;
+        if (fired && !blocked && !this.shutDown && !this.emStopped && !this.engineTripped) {
+            // 已发火（转速到发火转速以上）⇒ **84 与 90 同时失电**，进入喷油阶段
+            r.stop84 = false;
+            r.start90 = false;
+        } else if (!camOk && this.governor) {
+            // 凸轮与车令不一致（换向过程中）⇒ 重新进入换向 / 起动流程，凸轮到位后再发火
+            this.governor.fired = false;
+        }
+    }
+
+    /** 电子调速器的信号来源（80 号阀位置）：ECR（集控位）/ BRIDGE（驾控位） */
+    setGovSource(src) {
+        this.govSource = (src === 'ECR') ? 'ECR' : 'BRIDGE';
+        return this.govSource;
+    }
+
+    /** 电子调速器的转速给定＝所选位置的驾驶台/集控台车钟 */
+    govSetpoint() {
+        const r = this.leverRpm ? this.leverRpm[this.govSource] : undefined;
+        return (typeof r === 'number') ? r : (this.rpmCmd || 0);
+    }
+
+    /**
+     * 电子调速器工作过程（每帧）：
+     *  · 停油 / 停车 / 车钟在 STOP  ⇒ 油门开度指令 0 %
+     *  · 起动阶段（起动空气转车）    ⇒ 0 %
+     *  · 起动后转速超过发火切换转速（FIRE_RPM）⇒ 起动喷油量 30 %，保持 6 s
+     *  · 之后进入转速闭环（PI，稳态 ≈ 22 + 0.9×|给定|，与负荷曲线一致）
+     */
+    _stepGovernor(dt) {
+        const gv = this.governor || (this.governor = { out: 0, phase: 'STOP', fireT: 0, fired: false, integ: 0 });
+        const act = Math.abs(this.rpm);
+        const sp = this.govSetpoint();
+        gv.sp = sp;
+        gv.act = act;
+        const cut = this.shutDown || this.emStopped || this.engineTripped;
+        const halt = (ph) => {
+            gv.phase = ph;
+            gv.out = 0;
+            gv.fireT = 0;
+            gv.fired = false;
+            gv.integ = 0;
+        };
+        if (cut) { halt('STOP'); return; }
+        // ① 起动空气转车阶段 ⇒ 「起动」，油门 0 %
+        if (this.starting) { halt('STARTING'); return; }
+        // ①' 调速手柄在「起动」位：转速没到发火转速（25 rpm）前保持「起动」、油门 0 %；
+        //     转速一超过 25 rpm ⇒ **自动点火**：30 % 起动喷油量保持 6 s，随后「稳定」把转速维持在自持转速
+        if (this.startLever) {
+            // **没有实际喷油（泵顶泄油阀有气 / 停油）时不算发火** —— 起动手柄在「起动」位时
+            // 64 号阀在上位、泄油阀有气，此时只有起动空气带转，转速再高也不会「点着」
+            const hasFuel = (typeof this.fuelInject === 'number') && this.fuelInject > 0.01;
+            if (!gv.fired && (act <= FIRE_RPM || !hasFuel)) { halt('STARTING'); return; }
+            // 发火后又熄火（转速掉到自持转速以下）⇒ 重新回到「起动」，等起动空气再带起来
+            // 只有真正掉到自持转速以下很多（−8）才算熄火重新带转，否则「起动」位会在 25 rpm 附近来回抖
+            if (gv.fired && act <= SELF_SUSTAIN_RPM - 8) { halt('STARTING'); return; }
+            if (!gv.fired) { gv.fired = true; gv.fireT = 0; }
+            if (gv.fireT < GOV_FIRE_HOLD) {
+                gv.fireT = Math.min(999, gv.fireT + dt);
+                gv.phase = 'FIRING';
+                gv.out = GOV_START_FUEL;
+                return;
+            }
+            gv.phase = 'STABLE';
+            const e0 = clamp(SELF_SUSTAIN_RPM - act, -8, 8);
+            gv.out = Math.round(clamp(22 + 0.9 * act + 0.7 * e0 + gv.integ, 0, 110) * 10) / 10;
+            return;
+        }
+        // ② 车钟在停车位（给定 0）或主机未转 ⇒ 停油
+        if (Math.abs(sp) < 0.5) { halt('STOP'); return; }
+        // 给定 > 0 但主机还没转起来（自动起动前的 0.4 s 等待 / 起动空气转车）⇒ 仍算「起动」；
+        // 起动空气正在带转（_cylTurn / _airTurn）时要继续往下判「是否已到发火转速」
+        if (!this.running && !this._airTurn && !this._cylTurn) { halt('STARTING'); return; }
+        // ③ 调速区：
+        //   · **驾驶台遥控**（没有「起动」位）⇒ 转速升到发火转速 25 rpm 才开始喷油：
+        //     30 % 起动油量保持 6 s，之后进入转速闭环；
+        //   · 集控室 / 机旁（点火已在「起动」位完成）⇒ 直接进入稳定闭环
+        if (!gv.fired) {
+            if (this.controlPos === CONTROL_POS.BRIDGE && act < FIRE_RPM) {
+                gv.phase = 'STARTING';
+                gv.out = 0;
+                return;
+            }
+            gv.fired = true;
+            gv.fireT = 0;
+        }
+        if (gv.fireT < GOV_FIRE_HOLD) {
+            gv.fireT = Math.min(999, gv.fireT + dt);
+            gv.phase = 'FIRING';
+            gv.out = GOV_START_FUEL;
+            return;
+        }
+        gv.phase = 'STABLE';
+        // 转速闭环：**以实际转速为主**（base = 22 + 0.9·|实际|，与负荷曲线一致），
+        // 偏差只做小幅修正并**限幅 ±8 rpm** —— 长加速（加速率 / Load Up 限制）过程中
+        // 转速慢慢升、油门开度就跟着慢慢加，不会被大偏差一下顶到 95 % 以上
+        const err = Math.abs(sp) - act;
+        // 积分只在接近给定时小幅修正，并**持续泄漏**（稳态回到 base 值，不会把开度顶高）
+        if (Math.abs(err) < 1.5 && Math.abs(sp) > 0.5) gv.integ += err * 0.3 * dt;
+        gv.integ = clamp(gv.integ * Math.max(0, 1 - dt * 0.8), -6, 6);
+        const e = clamp(err, -8, 8);
+        const out = 22 + 0.9 * act + 0.7 * e + gv.integ;
+        gv.out = Math.round(clamp(out, 0, 110) * 10) / 10;
+    }
 
     /** 扫气压力（bar）—— 由转速推算（0 rpm→0.02，68 rpm→2.4） */
     get scavAir() { return 0.02 + Math.max(0, Math.min(68, this.rpm)) / 68 * 2.38; }
 
     get stateText() {
         if (this.starting) return 'Starting';
-        if (this._airTurn) return (this.startKnob === 'BLOW') ? 'Blowing' : 'Slow Turning';
+        if (this._airTurn) {
+            // 只有**机旁起动旋钮打到「冲车 / 慢转」**才算 Blowing / Slow Turning；
+            // 遥控（驾驶台 / 集控室）的气缸起动阀带转、机旁起动位带转一律仍显示 **Starting**
+            if (this.startKnob === 'BLOW' && this.controlPos === CONTROL_POS.LOCAL) return 'Blowing';
+            if (this.startKnob === 'SLOW' && this.controlPos === CONTROL_POS.LOCAL) return 'Slow Turning';
+            return 'Starting';
+        }
         if (this.emStopped) return 'Emergency Stop';
         if (this.engineTripped) return 'Engine Tripped';
         if (this.rpm > 5) return 'Running';
@@ -612,17 +825,21 @@ export class AC600Solver {
     /**
      * 备车条件统一计算（每帧）：
      *   Start Blocked = Engine Tripped / Engine Blocked / 起动空气 < 2 MPa
-     *                 /（停机时）辅助鼓风机未运行 / HPS 未建压 / 副车钟在 FWE（完车）
+     *                 /（停机时）辅助鼓风机未运行 / HPS 未建压 / 副车钟在 FWE（完车，**仅驾驶台**）
      *   Ready for Start = Start Blocked 复位（即上列条件全部满足）
      * ⚠ At Sea 与 Standby **都算可操作工况**（停机时只要不在 FWE 即可备车完成）；
+     * ⚠ 副车钟在 FWE（完车）时：**只有操纵权在驾驶台才判未备车**（Engine Not Ready）；
+     *   操纵权在集控室 / 机旁时，完车状态仍可操纵主机（Engine Ready）；
      *   Engine not ready ECS 亮红 ⇔ Start Blocked 亮红（二者是同一件事的两个指示）
      */
     _syncReadiness() {
         const tripped = this.engineTripped;
         const blocked = this.engineBlocked;
         const airLow = this.startAirLow;
-        const stopped = !this.running && !this.starting;
-        const auxOk = !!this.blowerRun && !!this.hpsRun && this.engineMode !== 'FWE';
+        const stopped = !this.running && !this.starting && Math.abs(this.rpm) < 1;   // 完全静止才算停机
+        // 副车钟 FWE（完车）只限制**驾驶台**操纵：集控室 / 机旁在完车状态下仍可操纵主机
+        const auxOk = !!this.blowerRun && !!this.hpsRun
+            && (this.engineMode !== 'FWE' || this.controlPos !== CONTROL_POS.BRIDGE);
         this.startBlocked = tripped || blocked || airLow || (stopped && !auxOk);
         this.engineReady = !this.startBlocked;
     }
@@ -664,6 +881,8 @@ export class AC600Solver {
      *    控制权在机旁时，**其它位置按自己的键 TAKE 无效**，只能由机旁按键 GIVE。
      */
     pressPosButton(me, pos) {
+        // 控制地点由气动操纵系统的 100 / 80 号阀直接决定 ⇒ GIVE / TAKE 一律不受理
+        if (this.controlFromValve) { this.transferReq = null; return 'none'; }
         const from = this.controlPos;
         const req = this.transferReq;
         if (!pos) return 'none';
@@ -799,8 +1018,23 @@ export class AC600Solver {
         return true;
     }
 
+    /** 控制地点由 100 / 80 号阀直接决定（气动操纵系统页调用），不经 GIVE / TAKE */
+    setControlFromValve(pos) {
+        const p2 = (pos === CONTROL_POS.ECR) ? CONTROL_POS.ECR
+            : (pos === CONTROL_POS.LOCAL) ? CONTROL_POS.LOCAL : CONTROL_POS.BRIDGE;
+        if (this.controlPos === p2) return false;
+        this.controlPos = p2;
+        this.forceTake = false;
+        this.transferReq = null;
+        this.lastOpPos = p2;
+        if (this.leverRpm) this.leverRpm[p2] = this.rpmCmd;   // 无扰：新手柄对齐当前给定
+        this._syncCmdFromLever();
+        return true;
+    }
+
     /** 控制权强制获取（机旁面板） */
     forceTakeControl() {
+        if (this.controlFromValve) return;
         this.forceTake = true;
         this.controlPos = CONTROL_POS.LOCAL;
         this.lastOpPos = CONTROL_POS.LOCAL;
@@ -1006,8 +1240,20 @@ export class AC600Solver {
 
 
     /** 主机起动（按「起动」或机旁「慢转起动」） */
+    /**
+     * 本次起动的转向：车令有符号时按车令；
+     * 车令为 0（集控室手柄在「起动」位，速度由手柄另给）时按**换向车钟**（reverseSel）判断。
+     */
+    _startDirection() {
+        if (this.rpmCmd < -0.5) return -1;
+        if (this.rpmCmd > 0.5) return 1;
+        return this.reverseSel ? -1 : 1;
+    }
+
     startEngine(slow = false) {
         if (this.starting) return false;
+        // 换向车钟在停车位、且 1 号气缸起动阀没气 ⇒ 起动空气进不到气缸，不能起动
+        if (this.startPermit === false) { this.startBlocked = true; return false; }
         if (this.emStopped) { this.raiseAlarm('机旁紧急停车未复位，禁止起动'); this.startBlocked = true; return false; }
         if (this.engineTripped) { this.raiseAlarm('主机停车故障（Engine Tripped）未排除，禁止起动'); this.startBlocked = true; return false; }
         if (!this.turningGearOut) { this.raiseAlarm('盘车机未脱开，禁止起动'); this.startBlocked = true; return false; }
@@ -1017,7 +1263,7 @@ export class AC600Solver {
         if (this.startAirLow) { this.raiseAlarm('起动空气压力过低，不能起动'); this.startBlocked = true; return false; }
         this.startBlocked = false;
         this.starting = true;
-        this._startDir = this.rpmCmd >= 0 ? 1 : -1;                // 倒车车令 → 反向起动
+        this._startDir = this._startDirection();                    // 倒车车令 / 换向车钟在倒车 ⇒ 反向起动
         // 试验只在停机状态进行：一旦起动，自动结束超速保护试验
         if (this.overspeedTest) { this.overspeedTest.simOn = false; this.overspeedTest.osTestOn = false; }
         this.slowTurning = !!slow;
@@ -1113,6 +1359,28 @@ export class AC600Solver {
         this.activeLimiter = why;
     }
 
+    /** 机旁调油手轮油量（0~100 %）→ 稳定转速：
+     *  10 % → 21 rpm，90 % → 68 rpm 线性；≥90 % 取 68；< 10 % 返回 0（减速熄火） */
+    localFuelRpm(fuel) {
+        const f = Math.max(0, Math.min(100, Number(fuel) || 0));
+        if (f < FUEL_RPM_LO) return 0;
+        if (f >= FUEL_RPM_HI) return FUEL_RPM_MAX;
+        return FUEL_RPM_MIN + (f - FUEL_RPM_LO) * (FUEL_RPM_MAX - FUEL_RPM_MIN) / (FUEL_RPM_HI - FUEL_RPM_LO);
+    }
+
+    /** 机旁应急操纵是否已由调油手轮接管转速（起动空气把转速带到 25 rpm 以上后锁存） */
+    get localFuelCtrl() { return !!this._fuelCtrlOn; }
+
+    /** 28 号慢转电磁阀是否通电（气动操纵系统页每帧同步）：
+     *  通电 ⇒ 主起动阀不工作，起动空气只经慢转阀带主机，3 s 升到 5 rpm 后保持不变 */
+    setSlowTurnPower(on) { this.slowTurnPower = !!on; return this.slowTurnPower; }
+
+    /** 1 号气缸起动阀是否在工作（气动操纵系统页每帧同步）：有气 ⇒ 机旁可由起动空气带转主机 */
+    setCylStartAir(on) { this.cylStartAir = !!on; return this.cylStartAir; }
+
+    /** 实际喷油量（%）：卸油阀动作 / 停油时为 0 —— 不燃烧，转速只能由起动空气带转，最高 35 rpm */
+    setFuelInject(pct) { this.fuelInject = (pct === null || pct === undefined) ? null : Math.max(0, Number(pct) || 0); return this.fuelInject; }
+
     /** 主机是否处于停机状态（超速保护试验只能在此状态下进行） */
     get isStopped() { return !this.starting && Math.abs(this.rpm) < 1; }
 
@@ -1175,7 +1443,7 @@ export class AC600Solver {
         this.load = 0;
         this.engineReady = false;
         this.startBlocked = true;
-        if (tagId === 'ME-LO-PR-SW') this.loLowLowShd = true;
+        if (tagId === 'ME-LO-PR-SW' || tagId === 'ME-LO-FLT') this.loLowLowShd = true;
         if (tagId === 'CW-PS') this.jcwLowShd = true;
         this.alarm = true;
         this.acked = false;
@@ -1276,6 +1544,9 @@ export class AC600Solver {
     /** 手柄自动起动（推手柄离开 STOP 即自动起动，含联锁检查） */
     _autoStart() {
         if (this.emStopped) return;                                // 机旁紧急停车中：禁止自动起动
+        // 机旁「手轮 B 控制燃油」模式：未到发火转速（尚未接管）时**不自动起车** ——
+        // 熄火后只能靠起动空气把转速带到发火转速以上，油量本身不能把主机从静止带起来
+        if (this._hwFuelMode && !this._fuelCtrlOn) return;
         const wants = Math.abs(this.rpmCmd) > 0.5;
         if (!wants) {
             // 手柄回 STOP：中止尚未完成的起动
@@ -1288,10 +1559,12 @@ export class AC600Solver {
             return;
         }
         if (this.running || this.starting) return;
+        if (this._airTurn || this._cylTurn) return;                 // 起动空气已在带转：不要重复起动
         if (this._restTime < 0.3) return;                          // 刚过零/正在换向：不重复起动
         if (this._cmdHold < 0.4) return;                           // 车钟还在拖动（车令连续变化）：等把手柄放稳再起动
         if (this.shutDown && !this.cancelSHD) return;              // 停车动作中
         if (this.engineTripped) return;                            // Engine Tripped（含辅机缺失）未排除
+        if (this.startPermit === false) { this.startBlocked = true; return; }   // 换向车钟停车且无气缸起动阀来气
         if (!this.turningGearOut || !this.airDistributorOk || !this.mainStartValveOk
             || this.controlAirVented || this.startAirLow) {
             this.startBlocked = true;
@@ -1299,7 +1572,7 @@ export class AC600Solver {
         }
         this.startBlocked = false;
         this.starting = true;
-        this._startDir = this.rpmCmd >= 0 ? 1 : -1;                // 倒车车令 → 反向起动
+        this._startDir = this._startDirection();                    // 倒车车令 / 换向车钟在倒车 ⇒ 反向起动
         // 试验只在停机状态进行：一旦起动，自动结束超速保护试验
         if (this.overspeedTest) { this.overspeedTest.simOn = false; this.overspeedTest.osTestOn = false; }
         // 停机时间超过门槛（默认 20 min）→ 本次起动先慢转
@@ -1633,6 +1906,24 @@ export class AC600Solver {
     //  B 给出的不是转速给定而是油量（本仿真按 油量 % → 0…68 rpm 简化折算）。
     isLocalManual() { return !!(this.localMan && this.localMan.mode === 'EMERGENCY'); }
 
+    /** 气动页「机旁 / 遥控」按钮：联动锁紧手柄 A、锁定臂、P 压紧手轮 */
+    setFuelSource(local) {
+        if (!this.localMan) return false;
+        if (local) {
+            this.setLockHandleA(true);          // A → 自由
+            this.setBlockingArm('EMERGENCY');   // 锁定臂 → 应急
+            this.setImpactHandwheel(true);      // P → 左下 135°（压紧，拉杆接手轮）
+        } else {
+            this.setImpactHandwheel(false);     // P → 右下 135°（松开）
+            this.setBlockingArm('REMOTE');      // 锁定臂 → 遥控
+            this.setLockHandleA(false);         // A → 锁紧
+        }
+        return !!local;
+    }
+
+    /** 当前油门由谁控制：true = 机旁调油手轮 */
+    isFuelLocal() { return !!(this.localMan && this.localMan.arm === 'EMERGENCY'); }
+
     /** 100 操作部位转换阀：NORMAL（正常/遥控）⇄ EMERGENCY（机旁应急） */
     setLocalChangeover(mode) {
         if (!this.localMan) return 'NORMAL';
@@ -1645,12 +1936,14 @@ export class AC600Solver {
             this.controlPos = CONTROL_POS.LOCAL;
             this.transferReq = null;
             m.fuel = 0;
-            m.stop = false;                      // 转换后车令归零（未给油 → 主机停车），等操作者按 102 / 101
+            // 102 停车阀为**自锁型**：切到机旁也**保持原阀位**（只有按 101 才气动复位）；
+            // 车令归零靠 fuel = 0 + rpmCmd = 0 实现，不靠复位 102
             this.rpmCmd = 0;
             this.leverRpm.LOCAL = 0;
             this.pushMessage('LOCAL EMERGENCY MANOEUVRE, ACTIVE');
         } else {
-            m.stop = false;
+            // 102 停车阀为**自锁型**（无复位弹簧），100 号阀切回遥控时**保持原阀位**，
+            // 只有按下 101 起动阀才会把它气动复位 —— 这里不再清 m.stop
             m.starting = false;
             const lv = this.leverRpm[this.controlPos];
             this.rpmCmd = (typeof lv === 'number') ? lv : 0;
@@ -1676,27 +1969,40 @@ export class AC600Solver {
         return true;
     }
 
-    /** 101 起动阀：一路使 102 复位、一路起动、一路保持停油；松手靠弹簧复位 */
+    /**
+     * 101 起动阀：**按住即起动**（气路先使 102 停车阀复位 ⇒ 停油解除），松手靠弹簧复位。
+     *   · 任何操纵地点按下都无条件复位 102（按钮动作无条件）；
+     *   · 只有**机旁应急操纵**（100 机旁 + 锁定臂应急）且换向阀不在停止档时才真正起动主机。
+     */
     pressStartValve101() {
         const m = this.localMan;
-        m.stop = false;                                  // 按钮动作无条件：气路先使 102 停车阀复位
+        m.stop = false;                                  // 气路先使 102 停车阀复位
         m.startHeld = true;                               // 按住中（气动页 101 同步显示为压下）
+        // 按住期间：101 上位 ⇒ 103 有气 ⇒ 128 卸油阀有气 ⇒ **断油**，主机只由起动空气带转
+        return 'held';
     }
 
-    /** 101 起动阀松开（弹簧复位）：仅清「按住」状态 */
+    /**
+     * 101 起动阀松开（弹簧复位）：**松手才给油起动** ——
+     *   101 回下位 ⇒ 103 失气 ⇒ 128 卸油阀失气 ⇒ 按调油手轮的油量供油 ⇒ 主机发火。
+     *   仅机旁应急操纵、换向阀不在停止档、且无停车故障时有效；遥控位只复位按钮。
+     */
     releaseStartValve101() {
-        if (this.localMan) this.localMan.startHeld = false;
-        return false;
-        if (!this.isLocalManual()) return 'blocked';      // 遥控位：只复位按钮，不起动
+        const m = this.localMan;
+        if (!m) return false;
+        m.startHeld = false;
+        if (!this.isLocalManual()) return 'blocked';              // 遥控位：只复位按钮，不起动
         if ((m.dir || 'STOP') === 'STOP') return 'blocked-dir';   // 换向阀在停止档：无转向指令
         if (this.engineTripped || this.emStopped || this.overspeedTripped) return 'blocked';
-        if (!this.engineReady && !this.running) return 'blocked';
-        if (m.fuel < 2) { m.fuel = 30; m.bAngle = -135 + 30 * 2.7; }   // 手轮在 0：给一个起动油量
+        if (m.fuel < 2) { m.fuel = 40; m.bAngle = -135 + 40 * 2.7; }   // 手轮在 0：给 40 % 起动油量（≈27 rpm）
+        // 起动空气已把转速带过 20 rpm ⇒ 调油手轮当场接管（否则松手瞬间会被判「无油」而掉速）
+        if (Math.abs(this.rpm) >= 20) this._fuelCtrlOn = true;
         const dirSign = m.dir === 'ASTERN' ? -1 : 1;
         const cmd = dirSign * (m.fuel / 100) * 68;
         this.rpmCmd = cmd;
         this.leverRpm.LOCAL = cmd;
-        if (!this.running && !this.starting) this.startEngine(false);
+        // 只在主机还没被起动空气带起来时才需要走起动程序（已经在转就不要再"起动"，否则转速会被拉到 12 rpm）
+        if (!this.running && !this.starting && Math.abs(this.rpm) < 5) this.startEngine(false);
         return 'ok';
     }
 
@@ -1754,7 +2060,7 @@ export class AC600Solver {
         const dirSign = m.dir === 'ASTERN' ? -1 : 1;
         const dirStop = (m.dir || 'STOP') === 'STOP';
         const linked = (this.fuelLinkSource() === 'HANDBWHEEL');
-        const cmd = (m.stop || !linked || dirStop) ? 0 : dirSign * (m.fuel / 100) * 68;
+        const cmd = (m.stop || !linked || dirStop) ? 0 : dirSign * this.localFuelRpm(m.fuel);
         this.rpmCmd = cmd;
         this.leverRpm.LOCAL = cmd;
     }
@@ -1987,6 +2293,17 @@ export class AC600Solver {
         return this.mistHigh;
     }
 
+    /**
+     * 滑油滤器脏堵（故障注入 / 清除）。
+     * 置 true 后由 solve() 计时：**10 s 后滑油低压 → 自动停车**（`safetyAction('SHD','ME-LO-FLT')`），
+     * 气动页 127 号阀随之**得电**；停车故障复位（车钟拉回 STOP）后 127 才失电。
+     */
+    setLoFilterClog(on) {
+        this.loFilterClog = !!on;
+        if (!this.loFilterClog) this._loFltT = 0;
+        return this.loFilterClog;
+    }
+
     // ═══════════════════════════════════════════════════════
     //  求解
     // ═══════════════════════════════════════════════════════
@@ -2071,6 +2388,17 @@ export class AC600Solver {
             }
         }
 
+        // 滑油滤器脏堵 → **10 s 后滑油低压 ⇒ 自动停车**（SHD）；127 号阀由气动页按 shutDown 驱动得电。
+        // 停车故障未复位前一直保持（shutDown 需人工把车钟拉回 STOP 才解除）；故障修复后计时清零。
+        if (this.loFilterClog) {
+            if (!this.shutDown) {
+                this._loFltT = (this._loFltT || 0) + dt;
+                if (this._loFltT >= 10) this.safetyAction('SHD', 'ME-LO-FLT');
+            }
+        } else {
+            this._loFltT = 0;
+        }
+
         // 曲轴箱油雾浓度高 → 延时（Param. Change → Safety 的「曲轴箱油雾浓度高」，默认 6 s）自动减速
         //   故障消除后按既有规则还原（减速动作锁存到车钟拉到 40 rpm 以下）
         if (this.mistHigh) {
@@ -2138,6 +2466,7 @@ export class AC600Solver {
             this.loLowLowShd = false;
             this.jcwLowShd = false;
             this.overspeedTripped = false;
+            this._loFltT = 0;                          // 滑油滤器脏堵：复位后重新计时（故障仍在 ⇒ 10 s 后再次停车）
             this.cancelSHDBy = { BRIDGE: false, ECR: false, LOCAL: false };
             this.cancelSHD = false;
             if (!this.emStopped) {
@@ -2171,6 +2500,11 @@ export class AC600Solver {
             // 起动空气由空压机补气
             if (this.startAir < 28.3) this.startAir = Math.min(28.3, this.startAir + dt * 0.55);
         }
+        // 调速手柄从「起动」位转到**调速区**：SETP 从当前转速接着走（无扰切换），
+        // 否则 SETP 会从 0 重新爬升，把已经起来的转速又拉下去（至少保持在最低稳定转速 21 rpm）
+        if (this._startLeverPrev && !this.startLever && Math.abs(this.rpm) > 1) this.setp = this.rpm;
+        this._startLeverPrev = !!this.startLever;
+
         // ① 限制链路：由车令 rpmCmd 计算受限的 SETP（加速率 / 负荷程序 / 临界区避让 …）
         this._stepSetp(dt);
 
@@ -2178,7 +2512,36 @@ export class AC600Solver {
         const knobPos = this.startKnob || 'AUTO';
         const knobOk = this.controlPos === CONTROL_POS.LOCAL && knobPos !== 'AUTO'
             && !this.starting && !this.shutDown && !this.emStopped;
-        this._airTurn = knobOk;
+        // 操纵权在机旁 + 1 号气缸起动阀在工作（有气）：即使副车钟在 FWE（完车）也能操纵主机 ——
+        // 由起动空气缓慢带转，最高到 LOCAL_AIR_RPM（35 rpm），实际转速由气缸组件同步显示
+        // 机旁应急操纵：起动空气把转速带到 25 rpm 以上后，若高压油泵在机旁控制（手轮 B 接油门拉杆），
+        // 改由调油手轮油量决定稳定转速（10 % → 21 rpm，90 % → 68 rpm；< 10 % 减速熄火）
+        {
+            const hwMode = this.isLocalManual() && this.controlPos === CONTROL_POS.LOCAL
+                && this.isFuelLocal() && this.fuelLinkSource() === 'HANDBWHEEL'
+                && !this.starting && !this.shutDown && !this.emStopped && !this.engineTripped;
+            this._hwFuelMode = hwMode;
+            const fuelPct = Number(this.localMan && this.localMan.fuel) || 0;
+            // 接管条件：手轮 B 在控制燃油 + 油量给到 10 % 以上（有油可烧）+ 起动空气已把转速带到发火转速（25 rpm）以上
+            const fuelCtrlOk = hwMode && fuelPct >= FUEL_RPM_LO;
+            if (!fuelCtrlOk) this._fuelCtrlOn = false;
+            else if (Math.abs(this.rpm) >= 25) this._fuelCtrlOn = true;
+            // 熄火（停转）⇒ 解除接管：必须重新用「起动空气」把转速带到 25 rpm 以上才会再次喷油燃烧
+            if (Math.abs(this.rpm) < 1) this._fuelCtrlOn = false;
+        }
+        // 起动空气把主机带转的条件：
+        //   · 1 号气缸起动阀有气（空气分配器在工作）—— 与操纵地点无关；
+        //   · 或**调速手柄在「起动」位**且尚未发火 —— 持续带转直到转速超过发火转速；
+        // 发火后 / 停车 / 应急停车 / 正在起动时都不再由起动空气带转。
+        const govFired = !!(this.governor && this.governor.fired);
+        // 手柄在「起动」位时，一旦发火（到 25 rpm）就撤掉起动空气，改由调速器维持在自持转速
+        const startAirOff = this.startLever && govFired;
+        const remoteStartAir = !!(this.remote && this.remote.start90 && this.controlPos === CONTROL_POS.BRIDGE);
+        const cylOk = ((!!this.cylStartAir && !startAirOff) || remoteStartAir
+            || (this.startLever && !govFired && this.startPermit !== false))
+            && !this.starting && !this.shutDown && !this.emStopped && !this._fuelCtrlOn;
+        this._cylTurn = cylOk && !knobOk;
+        this._airTurn = knobOk || this._cylTurn;
         const airTarget = knobPos === 'BLOW' ? BLOW_RPM : SLOWTURN_RPM;
         const airRate = knobPos === 'BLOW' ? BLOW_RATE : SLOWTURN_RATE;
 
@@ -2200,6 +2563,16 @@ export class AC600Solver {
             // 盘车机合上 → 带主机低速正/反转（不是燃油运行）
             const turn = tgJog * TG_JOG_RPM;
             this.rpm += (turn - this.rpm) * Math.min(1, dt * 2.5);
+        } else if (this._cylTurn) {
+            // 1 号气缸起动阀的起动空气带转（任何操纵地点都有效）
+            //   · 慢转电磁阀**未通电**（主起动阀工作）→ 缓慢升到 35 rpm 后保持
+            //   · 慢转电磁阀**已通电**（主起动阀不工作，只经慢转阀）→ 3 s 升到 5 rpm 后保持不变
+            const slowOn = !!this.slowTurnPower;
+            const mag = slowOn ? LOCAL_SLOW_RPM : LOCAL_AIR_RPM;
+            const dirS = this._startDirection();                       // 车令为 0 时按换向车钟（倒车起动为 −1）
+            const tgt = dirS * mag;
+            const rate = slowOn ? (LOCAL_SLOW_RPM / LOCAL_SLOW_SEC) : LOCAL_AIR_RATE;
+            this.rpm = this.rpm + clamp(tgt - this.rpm, -rate * dt, rate * dt);
         } else if (this._airTurn) {
             // 冲车 / 慢转：起动空气带主机正转（冲车逐渐升到 20 rpm 后保持，慢转稳定在很低转速）
             this.rpm = Math.max(0, Math.min(airTarget, this.rpm + airRate * dt));
@@ -2211,13 +2584,35 @@ export class AC600Solver {
             } else {
             // ② 主机转速追随 SETP（慢降时目标受限）
             let target = this.setp;
+            // 机旁：高压油泵由手轮 B 控制时 ——
+            //   · 已接管（转速 > 发火转速 25 rpm 且有油）：油量决定稳定转速（平滑升 / 降）
+            //   · 未接管（转速低于发火转速 / 油量 < 10 % / 已熄火）：**不喷油、不产生扭矩**，
+            //     转速只能靠起动空气带上去（起动空气本身走 _airTurn / _cylTurn 分支）
+            if (this._hwFuelMode) {
+                const lm = this.localMan || {};
+                const dirStop = (lm.dir || 'STOP') === 'STOP';
+                const sign = lm.dir === 'ASTERN' ? -1 : 1;
+                target = (this._fuelCtrlOn && !lm.stop && !dirStop)
+                    ? sign * this.localFuelRpm(lm.fuel) : 0;
+            }
+            // 调速手柄在「起动」位且已发火 ⇒ 维持在自持转速（25 rpm），与车令 0 无关
+            if (this.startLever && govFired) {
+                target = (this._startDir || (this.rpm >= 0 ? 1 : -1)) * SELF_SUSTAIN_RPM;
+            }
             if (this.slowDown && !this.cancelSLD) target = Math.min(target, target > 0 ? 40 : target);
             // Engine Tripped（安保停车 / 辅机缺失 / 应急停车 / 超速）：燃油切断、转速快速降到 0
             const tripped = this.engineTripped;
             if (tripped) target = 0;
+            // 实际喷油量为 0（卸油阀动作 / 停油）⇒ **不燃烧、不产生扭矩**：
+            //   目标转速直接给 0 并按停车速率快速降下来（起动空气带转另走 _cylTurn / _airTurn 分支，
+            //   那里最高只到 LOCAL_AIR_RPM = 35 rpm）
+            // 起动空气正在带转时不算「无油停车」（否则起动空气与「不燃烧就停车」互相打架，转速卡在 25 以下）
+            const airStarting = !!(this.remote && this.remote.start90 && this.controlPos === CONTROL_POS.BRIDGE) || this._cylTurn || this._airTurn;
+            const noFuel = (typeof this.fuelInject === 'number' && this.fuelInject <= 0.01 && !this._fuelCtrlOn && !airStarting);
+            if (noFuel) target = 0;
             // 速率（rpm/s）：停车动作 55；其余按主机惯性最快变化率（≈4.53 → 68→0 约 15 s）
             const localStop = this.isLocalManual() && this.localMan && this.localMan.stop;
-            const rate = (tripped || localStop) ? 55 : (this.inertiaRate || 68 / 15);
+            const rate = (tripped || localStop || noFuel) ? 55 : (this.inertiaRate || 68 / 15);
             const diff = target - this.rpm;
             if (Math.abs(diff) > 0.2) {
                 this.rpm += clamp(diff, -rate * dt, rate * dt);
@@ -2239,6 +2634,12 @@ export class AC600Solver {
 
         // 盘车机带转不算「主机运行」（不燃油、不算运行小时）
         this.running = !this.starting && Math.abs(this.rpm) > 1 && !this._tgDriven && !this._airTurn;
+
+        // 主机遥控系统（驾驶台）自动操纵时序：84 停车 / 86 正车换向 / 88 倒车换向 / 90 起动
+        this._stepRemoteSeq(dt);
+
+        // 电子调速器：由给定 / 实际转速偏差算出油门开度指令（供电动执行器）
+        this._stepGovernor(dt);
 
         // 转向不符（车钟与转向相反）：本仿真不触发该报警（换向制动过程中会误判）
         this.wrongWay = false;

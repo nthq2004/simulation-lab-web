@@ -119,16 +119,18 @@ pnpm run preview  # 预览构建产物
 | 2 | `ac600-ecr` | 主机遥控系统 AC 20 集控台面板 |
 | 3 | `ac600-local` | 主机遥控系统 AC 20 机旁面板 |
 | 4 | `ac600-pneumatic` | 主机气动操纵系统图 |
-| 5 | `ac600-mimic` | 现场总线型主机遥控系统（系统结构 MIMIC） |
-| 6 | `kchief` | K-Chief 600 报警系统主界面 |
-| 7 | `extunit` | K-Chief 600 延伸报警单元 |
-| 8 | `topo` | 现场总线型监视报警系统（K-Chief 600 拓扑） |
-| 9 | `deadman` | 轮机员安全系统（Dead Man） |
-| 10 | `lomimic` + `psw1` | 主机滑油系统（MIMIC + YT1226 压力继电器） |
-| 11 | `cwmimic` + `cwpid` | 主机缸套冷却水温度控制系统（MIMIC + LDCL 温度 PID 面板） |
+| **5** | **`ac-pneumatic-scan`** | **气动操纵系统原图（AC 20 扫描图，可滚轮缩放 / 拖动）** |
+| 6 | `ac600-mimic` | 现场总线型主机遥控系统（系统结构 MIMIC） |
+| 7 | `kchief` | K-Chief 600 报警系统主界面 |
+| 8 | `extunit` | K-Chief 600 延伸报警单元 |
+| 9 | `topo` | 现场总线型监视报警系统（K-Chief 600 拓扑） |
+| 10 | `deadman` | 轮机员安全系统（Dead Man） |
+| 11 | `lomimic` + `psw1` | 主机滑油系统（MIMIC + YT1226 压力继电器） |
+| 12 | `cwmimic` + `cwpid` | 主机缸套冷却水温度控制系统（MIMIC + LDCL 温度 PID 面板） |
 
-> ⚠ 原第 5 页「主机 ME 气缸与辅助系统」（`me-mimic`）已**删除**，其后各页整体前移一位（共 12 页：页 0 索引 + 11 个装置页）；
-> `KChiefConsole` 工艺流程图「滑油系统」卡片同步改为 `parts: ['page-10']`。`MeEngineMimic` 组件与
+> ⚠ 原第 5 页「主机 ME 气缸与辅助系统」（`me-mimic`）已**删除**；后在气动操纵系统之后**插入第 5 页「气动操纵系统原图」**，
+> 原 5~11 页整体后移为 **6~12**（共 13 页：页 0 索引 + 12 个装置页），
+> `KChiefConsole` 工艺流程图「滑油系统」卡片同步改为 `parts: ['page-11']`。`MeEngineMimic` 组件与
 > `AC600Solver._stepAuxMachines()` 仍保留（其它工程 / 机旁矩阵的辅助鼓风机指示仍在用）。
 
 > **索引页版式**（`lib/PageManager.js` 的 `_showIndexPanel()`）：**标题/说明固定在上方**（浮层 `justify-content: flex-start`），
@@ -984,6 +986,11 @@ AC 20 是 AC 600 的换代机型，界面同源：`Ac20ConsolePanel extends Ac60
 - **直接页面（无二级菜单，再点一次关闭）**：`_openMenu()` 的 `DIRECT_PAGES = ['estate','modes','cpos','seq','tuning']`
   · `estate` → `_paintEngineState()`：**AC 20 三栏版式** `STATE` / `START FAIL/BLOCK` / `ENGINE NOT READY`，
     灯色规则：白灰=未激活、绿=运行/就绪、橙=准备/进行中、红=故障；
+    **「Slow Turning / Starting」判定（遥控起动不得显示慢转）**：
+    · `M.stateText` 只在**机旁**（`controlPos === LOCAL`）起动旋钮打「BLOW / SLOW」时返回 `Blowing` / `Slow Turning`；
+      **遥控（驾驶台 / 集控室）的气缸起动阀带转、机旁「起动」位带转一律返回 `Starting`**；
+    · 面板 `startingNow = M.starting || (M._airTurn && !slowTurning && stateText !== 'Blowing')`，
+      **Starting 灯在起动计时与起动空气带转全过程点亮**，Slow Turning 灯只在机旁慢转程序时点亮；
     STATE 9 项（Start Blocked / Ready for Start / Slow Turning / Starting / Repeated Start / Running /
     Crash Astern / Stopping / Engine Tripped）、
     START FAIL/BLOCK 6 项（3 Starts failed / Start too long / Start air pressure low / RPM detector fail /
@@ -1295,6 +1302,189 @@ AC 20 是 AC 600 的换代机型，界面同源：`Ac20ConsolePanel extends Ac60
   `const G = this._geo;`，改版面只需改这一处。
 - 组件尺寸 1600 × 910（`H` 提高以完整显示底部竖置的控制气源阀），页面位置与 AC 600 版相同；`project/sys_ljdq8-1.js` 页 4 已改用它（id 仍为 `ac600-pneumatic`）。
 
+### 新增：驾驶台车钟 + 电子调速器（本工程 1660×860 → **2000×880**）
+
+- **组件尺寸 `W = 2000`（右侧新增一列放电子调速器，x 1650…2000）、`H = 880`**（车钟加高后标题仍在底板内）。
+  ⚠ 30 / 29 号阀的位置原来写成 `this.W - 220 - bw/2` / `this.H - 230 - bh/2`，改 W/H 会把两只阀推到新列里，
+  现**已改为固定坐标 `g.sv30 = { x: 1432.5, y: 612.5 }`**（29 号阀 = 30 号阀 y − 70）。
+- **驾驶台车钟 `g.btel = { x: 1050, y: 669, w: 196.7, h: 164.7, kx, ky }`**（部件 id **`btel`**，位于 **90 号阀右侧**）：
+  第 1 页驾控台车钟的复制件（同款机柜框 / 暗色刻度板 / 左右导轨 / 顶部金属罩 / 11 档刻度线 + 11 档文字 /
+  横贯滑条 + 左右紫色手柄）；**横纵分别缩放**（`kx = w/340 ≈ 0.578`、`ky = h/344 ≈ 0.421`，
+  即宽 = 340×2/3−30、高 = 344/3+50），组内仍用**未缩放坐标**绘制，改尺寸只改 `w/h`（`kx/ky` 自动推出）。
+  **直接读写模型的 `M.leverRpm.BRIDGE`**，与第 1 页车钟**完全同步**（两侧任一操作另一端立即跟随）。
+  `_syncBridgeTelegraph()` 每帧按 `M.leverPosAt('BRIDGE')` 定位滑条并把当前档文字点亮（绿）。
+  **拖动**：`hit.on('mousedown')` → `stage.on('mousemove/mouseup')`（**首次按下时才补挂舞台事件** —— 初始化时
+  `this.group.getStage()` 为空，不能在 `_bindInteraction()` 里直接绑 stage）。指针 y → 档位比例 → `M.setLeverContinuous(posToRpm(...), 'BRIDGE')`，
+  松手 `M.snapLeverAt('BRIDGE')` 吸附。
+- **电子调速器 `g.gov = { x: 1297, y: 698, w: 260, h: 126 }`**（部件 id **`gov`**，在车钟右边，仅作标识、无操作；紧凑版式：标题条内右侧为时序芯片，左侧两行给定/实际转速，下行为油门开度指令 + 开度条）：
+  4 个端 —— **上＝时序输入**（蓝色箭头 + 方框端子，框内阶段芯片）、**左＝给定转速 / 实际转速**（动态数值）、
+  **右＝油门开度指令**（数值 + 开度条 + 箭头「→ 电动执行器」）。
+  **阶段芯片**：`停车`（灰）/ `起动`（黄）/ `发火 x.xs`（橙，显示 6 s 倒计时）/ `稳定`（绿）。
+  面板底部一行小字显示 **信号来源：集控台 / 驾控台（80 号阀）**。
+- **调速器模型（`tools/AC600Solver.js`）**：
+  · `governor = { out, phase, fireT, fired, integ, sp, act }`，`govSource = 'BRIDGE' | 'ECR'`；
+  · **「起动系统」⇒ 调速器直接初始化到「稳定」**：`startSystem()` 里把 `governor` 置为
+    `{ out: 22 + 0.9×68 = 83.2 %, phase: 'STABLE', fireT: GOV_FIRE_HOLD(=6), fired: true, integ: 0, sp/act: 68 }`，
+    因此一点「起动系统」面板阶段芯片就显示 **稳定 / 83.2 %**，**不再经过「起动」「发火 6 s」**
+    （`reset()` 仍是冷态 `phase: 'STOP'`）；
+  · `setGovSource(src)` / `govSetpoint()`（取 `leverRpm[govSource]`）/ `_stepGovernor(dt)`（在 `solve()` 中
+    `this.running = …` 之后调用）；
+  · **信号来源由 80 号阀位置决定**（气动页 `_syncGovernor()` 每帧 `M.setGovSource(V80 ? 'ECR' : 'BRIDGE')`）：
+    **集控位 ⇒ 集控台车钟，驾控位 ⇒ 驾驶台车钟**，另一位置的信号完全不处理；
+  · **工作阶段（按调速手柄位置 + 转速）**：
+    · **停车**：车钟在 STOP（给定 0）或停油（shutDown / emStopped / engineTripped）⇒ 0 %；
+    · **起动**：调速手柄在**「起动」位**（气动页 `_applyEcrFromHandle()` 每帧写 `M.startLever = ang > aStop && ang ≤ aMin`）、
+      模型 `starting`（起动空气转车）、或给定 > 0 但主机尚未转起来 ⇒ **0 %**；
+    · **发火**：调速手柄停在**「起动」位**时，起动空气持续带转（`cylOk` 含 `startLever`）；
+      转速一**超过发火转速 25 rpm ⇒ 自动点火**，油门开度指令固定 **30 % 保持 6 s**（`GOV_FIRE_HOLD`）；
+    · **稳定**：6 s 后（或手柄转到**调速区**，此时直接进入稳定闭环、不再走发火）⇒ 转速闭环；
+      仍在「起动」位时闭环把转速**维持在自持转速 25 rpm**（`target = SELF_SUSTAIN_RPM`）；
+      发火后又熄火（转速掉到 22 rpm 以下）⇒ 自动退回「起动」重新带转；
+      `startLever` 置位 / 撤除时 `fired / fireT / integ` 一并复位。
+    ⚠ **64 号阀在「停车区 + 起动区」（ang ≤ −40°）都在上位**（停车信号）；
+    ⚠ **泵顶泄油阀（泄压口）只要有气，实际喷油量一律为 0 —— 与油门刻度、是否发火都无关**：
+    `_pumpOut = (v84Out || pumpAir) ? 0 : rack`（`pumpAir = _airTest('v128Out')`）。
+    所以机旁起动时（64 在上位 ⇒ 128 有气）**即使转调油手轮把油门刻度调大，右侧「实际喷油量」柱仍是 0**；
+    只有把调速手柄移到**调速区**（64 回下位 ⇒ 128 失电失气）才按油门刻度 / 调速器开度供油。
+    （原代码对「已发火（`governor.fired`）」开了例外，会出现「泄压口有气却喷油」，已删除。）
+    ⚠ **起动许可 `M.startPermit`**（气动页每帧写 `(ecRev !== 'STOP') || _adWorking`）：
+    **集控室换向车钟在停车位、且 1 号气缸起动阀没气 ⇒ 起动空气送不到气缸，主机不能起动**
+    （`startEngine()` 直接 return false；`_cylTurn` 的「起动位带转」也要求 `startPermit !== false`）。
+    把换向车钟打到正车 / 倒车（或有气缸起动阀来气）后即可正常起动。
+    ⚠ **「起动 → 调速区」无扰切换**：`solve()` 里 `_startLeverPrev && !startLever` 时令 `setp = rpm`，
+    否则 SETP 会从 0 重新爬升、把已起来的转速拉下去；切换后转速**不低于最低稳定转速 21 rpm**
+    （实测：起动成功 25 rpm → 进调速区（给定 21）平滑落到 21.6，推到 20° 时 25.4 → 35.4 → 54.2 全程无回落）；
+    之后进入**转速闭环**：`out = 22 + 0.9·|实际| + 0.7·clamp(e, −8, +8) + 积分` ——
+    **以实际转速为主**（base 与负荷曲线一致），偏差项限幅 ±8 rpm，积分只在 `|e|<1.5` 时小幅修正且**持续泄漏**（钳位 ±6）；
+    因此加速率 / Load Up 限制生效、转速慢慢爬升时，**油门开度跟着转速慢慢增加**（0→68 全程 0→83.2 %），
+    稳态正好 `22 + 0.9·给定`（68 rpm ⇒ 83.2 %），不会因大偏差把开度顶到 95 % 以上；
+  · **油门归谁：只有「操纵地点在机旁（100 号阀机旁）+ 锁定臂在应急」才归调油手轮**，其余（集控室 / 驾驶台）**一律由调速器控制喷油** ——
+    `govActive = !(isFuelLocal() && controlPos === LOCAL)`、气动页 `isLocal = M.isFuelLocal() && M.controlPos === 'LOCAL'`；
+    高压油泵的油门刻度 / 油门拉杆 / 喷油柱取 `fuelPct = isLocal ? localMan.fuel : governor.out`；
+    （原来是只看锁定臂 `isFuelLocal()`：锁定臂在应急而操纵地点在集控室时会断油，推车令立即掉转速、起动失败）；
+    `get fuelIndex()` 在其中返回 `governor.out`，否则返回 `load`；气动页高压油泵齿条
+    `_pumpRackVal` 也按 `isLocal ? localMan.fuel : governor.out` 取油量。
+  · 气动页管用：`_killPartBg(hit)` 清掉 `addClickablePart` 自带的 3 % 绿底（大热区会整块发绿）。
+- **集控台调速手柄 → 集控台转速指令**（`_applyEcrFromHandle(ang)`）：扇面角度 `ang > aMin(−40°)` 时
+  `rpm = 21 + (ang − aMin)/(a1 − aMin) × (68 − 21)`（调速区起点 21 rpm、末端 68 rpm），
+  停车 / 起动区（`ang ≤ aMin`）一律 0；拖动过程中实时写 `M.setLeverContinuous(rpm, 'ECR')`。
+  ⚠ **64 号阀的热区上沿由 `b.y − 30` 改为 `b.y − 8`**（原来的上沿盖住了调速手柄扇面右上角，手柄在 30°…45° 拖不动）。
+- **0 号控制气源已移到「10 号阀下方」**（`g.airSig11` 仍沿用旧键名）：圆心 = 10 号左下入口下方 50 px，
+  向上引入 10 号左下入口（`g.pipe11src`），再由气源下方向左绕到 11 号阀下方、向上引入 11 号左下入口（`g.pipe11to10`）。
+- **调速器右侧两列圆形指示灯 `g.lamp = { panel:{x:1585,y:680,w:112,h:176}, r:22, pos[3], mode[3] }`**（两列紧靠，列距 56）：
+  · 左列 **控制地点 Bridge / ECR / Local**（白 / 黄 / 橙字），右列 **辅车钟 At Sea / Standby / FWE**；
+  · 选中灯在圆内底部画**弓形绿色填充**（`Konva.Shape` + sceneFunc，高 = 直径的 1/3、顶面水平），文字画在填充之上；
+  · 底板深色 `#2a2c30`，下方两行小标题「控制地点」「辅车钟」。
+- **控制地点改由气动操纵系统的阀门直接决定（不再用 GIVE / TAKE）**：
+  · `_syncLamps()` 每帧按 **100 号阀（`_v5State.V5B`：机旁 / 遥控）与 80 号阀（`V80`：集控 / 驾控）** 求目标地点
+    `V5B ⇒ LOCAL`、否则 `V80 ? ECR : BRIDGE`，变化时调 `M.setControlFromValve(pos)`；
+  · 模型 `AC600Solver.setControlFromValve(pos)`：直接改 `controlPos`、清 `transferReq`、把新位置手柄对齐当前给定；
+  · `M.controlFromValve = true` 时 **`pressPosButton()` 一律返回 `'none'`、`forceTakeControl()` 直接 return** ——
+    第 1/2/3 页的位置键与机旁矩阵的「控制权强制获取」都点不动；三页的**位置指示灯**照旧读 `M.controlPos`，
+    因此与气动页完全同步；
+  · **辅车钟只显示**：右列灯跟随 `M.engineMode`，切换方式仍是第 1/2 页的两步回令（`requestEngineMode`）不变。
+- **完车（FWE）只限制驾驶台操纵**（`AC600Solver._syncReadiness()`）：
+  `auxOk = blowerRun && hpsRun && (engineMode !== 'FWE' || controlPos !== BRIDGE)` ——
+  **操纵权在驾驶台 + 副车钟完车 ⇒ Engine Not Ready（Start Blocked）**；
+  **操纵权在集控室（或机旁）+ 完车 ⇒ 仍有 Engine Ready，可正常操纵主机**。
+- **「起动系统」按钮的阀位设定**：`_startEngineRig()`（`project/sys_ljdq8-1.js`）里调用
+  `p.setSelector('V5B', false)`（**100 号阀 → 遥控**）与 `p.setSelector('V80', false)`（**80 号阀 → 驾控**），
+  因此起动后操纵地点＝驾驶台（`controlPos = BRIDGE`、三处车钟 NAV FULL、68 rpm）。组件为此新增程序化接口
+  `setSelector(key, on)`（`on` = 上位）；`toggleSelector` 仍供点击使用。
+  同时先调 `M.setLocalChangeover('NORMAL')` 把**机旁应急操纵台复位**（否则 100 号阀会被机旁位置每帧拉回「机旁」）。
+- **59 号减压阀**：`g.v59 = { cx: 76, cy: 45, w: 100/3, h: 80/3 }`（宽高均为原来的 2/3）（**40 号阀左上角**），**对称反着画**：`_reduceValve(s, cx, cy, w, h, dir=-1, fb=30, flow=+1)` ——
+  `dir = −1` 让阀座 / 先导口 / 取压反馈全部镜像（先导口在上左、取压虚线在下右 = 出口侧），
+  而 `flow = +1` 让**主流箭头仍指向右**（**左进右出**：左边输入、右边输出）；编号 `label.v59No` 在阀体左上；
+  **自身左右管路已删除**，左端直接挂「0」号控制气源（`_airSource(s, cx − w/2 − 9, cy, '0')`）。
+  **内部两个三角**：阀座小三角（尖抵阀座竖线）＋ 主流量箭头，**箭头底边也贴在阀座竖线上**
+  （`ahTip = sx + flow*6`，原为贴出口边 `R−6..R`），两个三角在竖线上相接。
+- **53 号机械控制调压阀**：`g.v53 = { x: 60, y: 171, w: 116/3, h: 80/3, armL: 80/3, armR: 68/3, drop: 100/3 }`（宽高均为原来的 2/3）（**40 号阀左下角**）：
+  · 静态（`_drawV53`）：阀体方框 + 内部**右向箭头** + 编号 `label.v53No`（**在阀体下面**）；
+    **自身左右管路已删除**，左端「0」号控制气源贴住阀体左缘（`_airSource(s, L − 9, cy, '0')`）；
+  · 动态（`_syncV53`）：杠杆绕支点转动，**喷油量 0 % ⇒ 与水平成 45°、100 % ⇒ 水平**（右端带圆头手柄）；
+    **两根竖线（支点）也在动态层，高度随杠杆转动实时变化**：顶端取杠杆在该 x 处的 y，**左线短 2 px、右线长 2 px**，始终与杠杆相连；
+    左侧弹簧随之竖直伸缩；右侧显示出口气压 `0.70 × 喷油量%`（如 0.00 / 0.35 / 0.70 MPa）；
+  · 气路键 `v53Out`（`_pumpRackVal > 0.5`）：有油量即有气压；
+  · **输出特性图** `g.chart53 = { x: 26, y: 322, w: 138, h: 88, maxP: 0.6 }`（在 53 阀下方）：
+    横轴喷油量 0~100 %、纵轴输出气压 0~0.6 MPa；折线 **≤50 % ⇒ 0.3；50→80 ⇒ 0.3→0.5；80→85 保持 0.5（转折点 85）；85→100 ⇒ 0.5→0.4**，
+    横轴上 50/80/100 标红点 + 红字，**85 也标出**（因与 80 太近，数字标在轴上方）；
+    **红色竖线随喷油量实时移动**（顶端落在折线上）；
+    原来的「0.00 MPa」气压文字已删除。
+- **VIT 伺服装置**（`g.vit`，高压油泵左上）：**三位五通阀 + 执行气缸**
+  `{ vx: 206, vy: 21, vw: 100, vh: 29, cyl: { x: 206, y: 66.5, w: 96, h: 22 }, travel: 58, rodX2: 356.5, rodY: 77.5, pilot: { x: 194, y: 29.5, w: 12, h: 12 } }`：
+  · 阀体 = **三个矩形**（两条竖分隔线在 1/3、2/3 处，格宽 `CW = vw/3`）；**每个矩形各 5 个接口**：
+    **上边 1/4、2/4、3/4** 三个、**下边 1/4、3/4** 两个；**矩形外的接口短桩（引线）已全部删除**，
+    端口只用格内符号表示；
+  · **格内符号**：**左阀位** 下左 → 上左（竖箭头）、上中 → 下右（斜箭头）、上右 T 形截止；
+    **中阀位** 上边 3 个 T、下左 / 下右 2 个 T；
+    **右阀位** 下右 → 上右（竖箭头）、上中 → 下左（斜箭头）、上左 T 形截止；
+  · **左端气压控制接口**（方框 + ▷，`x = 194`、宽 12 ⇒ 右缘与阀体左缘 `vx = 206` **贴合**）
+    由 `(169,125)`（40 号阀下阀位**右边缘 2/3**）引来；**上方中间接口（2/4）**经短管接「0」号控制气源；
+  · **高压油泵侧「调油量调节拉杆」接口**：`g.pumpExt.lever.y0 = 107.5`（原 122.5，**上移 15**）——
+    杠杆上端圆点 + 齿条拉杆（`_rackPoints` 锯齿）随之抬高；**泵内的刻度条 / 红色指针 / 「xx%」仍为 `Y(118)` 原位**；
+  · **标注「VIT伺服装置」在阀体右上角**（字号 **12**，`x = vx+vw−8, y = vy−17`，自动避让高压油泵）；
+  · **中阀位下边两个接口** ↓ 分别**向左 / 向右**引到执行气缸的 **1/10（`x+w*0.1`）/ 9/10（`x+w*0.9`）** 处；
+  · 气缸 `y = 66.5` ⇒ 活塞杆中心线 = `rodY = 77.5`，**拉杆整条水平直线**接高压油泵「上面那根」
+    喷油定时调节杆左端（`rodX2 = 356.5`）；⚠ 下面那根喷油量调节齿条（`Y(118)` 齿条条 + 红色指针）保持原位；
+  · `_syncVIT()`：40 号阀在**下位**时，活塞默认**中位**（喷油量 0~50 %），随喷油量（出口气压）增大**左移**，
+    位移与气压增量成正比 —— `q = 0.5 + (p−0.3)/0.2×0.4`（0 = 最右、1 = 最左）：
+    **80 % / 85 % ⇒ q = 0.9**（从右往左 90 %，80~85 保持不变），100 %（0.4 MPa）⇒ q = 0.7；
+  · **40 号阀在上位 ⇒ 活塞固定在 50 %**：燃油凸轮处于**倒车**（`M._camDir === −1`，或机旁换向手柄在
+    ASTERN）时 40 号电磁阀**自动得电、工作于上位**（`tick()` 里 `setThreeWay('v40', true)`，线圈变红），
+    此时 40 的输出气压 = **59 号减压阀**的定压（0.3 MPa，与 53 无关）⇒ 活塞回到 **50 % 中位**；
+- **识别用部件**（无点击动作，仅登记热区供工作流 `find` 箭头定位）：
+  `v115`（盘车机联锁阀，几何取 `g.mechValve`）、`v25`（正常停车阀，几何取 `g.v25`）；
+  其余阀件热区本就是可点击部件：`v63`（集控室起动阀）、`v64`（集控室停车阀）、`v101`/`v102`（机旁起动/停车阀）、
+  `v127`（安保停车电磁阀）等。
+- **127 号阀（停车电磁阀）**：气动页 `tick()` 每帧按 **`M.shutDown`（停车故障未复位）** 驱动 ——
+  `setThreeWay('v127', !!M.shutDown)`。得电 ⇒ 阀位上移、`v127Out` 有气 ⇒ **128 或门有气 ⇒ 泵顶泄油阀卸油、不喷油**；
+  **停车故障复位（车钟拉回 STOP，`shutDown` 解除）后自动失电**，恢复按油门刻度喷油。
+- **40 号电磁阀**：`g.v40 = { x: 156, y: 127, w: 28, h: 24 }`（**图左上角**），是 **84 号阀的复制件顺时针旋转 90°**
+  （`_threeWayManual(..., 90, 'v40', { swap, coil, spring, initShift:false, fillOnLeft:false, cells84:true })`）——
+  旋转后线圈在上、弹簧在下；编号圆圈 `label.v40No` **标在弹簧正下方**（`cx = g.v40.x, cy = g.v40.y + 51`），
+  热区 `v40` 点击切换阀位（与 84 同一套交互）。
+  · **59 / 53 的出口接到 40 号阀「下阀位」左边缘**（`_drawStatic` 末尾，细管）：
+    59 → 右 25 → 下 → 右，接入 `(V40.x−13, y−22+30/3)`（左边缘 **1/3**）；
+    53 → 右 25 → 上 → 右，接入 `(V40.x−13, y−22+30·2/3)`（左边缘 **2/3**）；
+    下阀位＝旋转后靠下的那一格（`fillOnLeft:false` 的工作格），实测该格 y = `V40.y−22 … V40.y+8`；
+- **集控室换向车钟（气动页 3 档手柄）默认在「停车位」**：`_ecRevPos = 'STOP'`、手柄 rotation 0°，
+  `ecRevAheadOut / ecRevAsternOut` 都为 false（原来默认正车 +40°）；点左 / 右半区各走一档、到端点不循环，
+  `getEcRev()` 与 `stepEcRev()` 的缺省档位也一并改为 `'STOP'`。
+- **驾驶台遥控时序（84 / 86 / 88 / 90 电磁阀）**：`AC600Solver._stepRemoteSeq(dt)` 每帧算 `model.remote = { stop84, ahead86, astern88, start90 }`，
+  气动页 `_syncRemoteSolenoids()` 仅在**操纵地点＝驾驶台**时把它写进 4 只电磁阀（`setThreeWay`），集控 / 机旁仍按原手动逻辑：
+  · **84 停车电磁阀**：车钟 STOP、起动阻塞 / Eng. Not Ready / 自动停车 / 应急停车、凸轮与车令不一致，
+    或**尚未发火** ⇒ 得电（经 64→85→38→23→128 断油）—— **手柄离开 STOP 也不失电**，
+    整个换向 + 起动过程一直断油，直到转速升到发火转速才与 90 一起失电；
+  · **86 正车 / 88 倒车换向电磁阀**：**只要手柄还在该车位就一直保持得电**（正车 86 / 倒车 88）；
+    其中**换向动作只在 `|rpm| < 10` 时实施**（1 s 到位，凸轮方向跟随车令）；
+  · **车令与凸轮一致**：`camOk = (_camDir === sign) || (_camDir === 0 && v50Air)` —— 方向未定时以**或门阀 50 输出有气**为准
+    （气动页每帧 `M.v50Air = _airTest('v50Out')`）；一致后 84 才断电；
+  · **90 起动电磁阀**：84 已断电（凸轮与车令一致）且**尚未发火**时得电，起动空气带转（`_cylTurn`，方向随车令，倒车为负）；
+  · 转速升到**发火转速 25 rpm 以上 ⇒ 90 与 84 同时失电**（`fired && camOk` 时强制两者为 false），
+    电子调速器给 30 % 起动油量保持 6 s，之后进入转速闭环（按车钟车令）；
+    凸轮与车令不一致（换向过程中）时反过来把 `governor.fired` 清零，换向到位后重新走「起动 → 发火」；
+  · 实测（正车 41 → 推倒车 −27）：84 得电、88 得电 → 转速快速降到 10 以下换向（凸轮 −1）→
+    84 失电、90 得电、起动空气带转（−13 → −21）→ 到 25 时 84/90 同时失电 → 发火 30 % 6 s → 稳定 −27 rpm（46.3 %）。
+  · ⚠ **换向联锁（气动页 `_revLockOk()`）**：**只有 rpm < 10 才允许换向** ——
+    `adCamR/adCamL`（空气分配器凸轮）与 `fpR/fpL`（燃油泵凸轮）的执行气缸**两腔都不进气**，
+    所以正车全速突然拉到倒车全速时凸轮不会动，等转速掉到 10 rpm 以下才换向；
+  · ⚠ **84 得电 ⇒ 一律断油**：`_pumpOut = (v84Out || pumpAir) ? 0 : rack`，
+    否则倒车急操时会出现「84 有电但高压油泵仍在喷油」；
+  · ⚠ 配套修正：`_cylTurn` 的带转目标改为**随车令方向**（倒车为 −35），原来恒为正会把倒车起动带成正转；
+    `_autoStart` 在起动空气已带转时不再重复起动；`noFuel` 在起动空气带转期间不生效（否则两者打架、转速卡在 25 以下）；
+    电子调速器的「起动」判定允许 `_cylTurn / _airTurn` 期间继续判发火转速。
+- **实际喷油量为 0 ⇒ 不燃烧：目标转速直接给 0 并按停车速率（55 rpm/s）快速降下来**：
+  气动页每帧 `M.setFuelInject(this._pumpOut)`（`_pumpOut = (v84Out || pumpAir) ? 0 : rack`）；
+  模型中 `fuelInject ≤ 0.01`（且非机旁手轮接管）时 `target = 0`、`rate = 55` ——
+  所以「调速手柄拉回停车」时油门（卸油阀 128，经 64→85→38→23→128）立即切断，**主机 1~2 s 内降到 0**，
+  不会卡在 35 rpm；**只有起动空气**（气缸起动阀 / 冲车 / 慢转）时另走 `_cylTurn` / `_airTurn` 分支，最高 `LOCAL_AIR_RPM = 35 rpm`。
+- **1 号气缸起动阀有气 ⇒ 起动空气带转主机，与操纵地点无关**：
+  `cylOk = cylStartAir && !starting && !shutDown && !emStopped && !_fuelCtrlOn`
+  （原来还要求 `controlPos === LOCAL`，控制地点改由阀门决定后默认在集控，导致阀有气而转速不动）。
+  带转目标 `LOCAL_AIR_RPM = 35 rpm`（慢转电磁阀通电时 5 rpm），**不喷油也会升速**；
+  气一断 `_cylTurn` 解除，转速按给定回落。
+
+
 ## 船舶机舱监视报警系统（K-Chief 600，页 6~10）
 
 **原型为 Kongsberg K-Chief 600 机舱监视报警系统**（`project/sys_ljdq10-4.js` 为同一工程副本）。
@@ -1470,6 +1660,12 @@ AC 20 是 AC 600 的换代机型，界面同源：`Ac20ConsolePanel extends Ac60
   每条的 `cond()` 决定是否显示：泵支路 = 该泵 `on && 对应截止阀开 && 未过载`；总管 = 任一台泵在运行；
   旁通/冷却器两条支路按三通阀开度 `m.cv3` 分别给 0~100 % 的流量宽度。
   **管路底色改为淡绿 `C_PIPE = '#a8cdb8'`**（原深绿 `#1f6f43`），让橙色流动虚线更醒目。
+- **主机停车 ⇒ 两套主机模型同步停转**（自动停车 `shutDown` 或应急停车 `emStopped`）：
+  · 滑油 MIMIC（`MainEngineLubeOilMimic`）：`tick()` 里 `m.hostStop = !!(acM && (acM.shutDown || acM.emStopped))`，
+    `load = m.engOn && !m.hostStop ? m.fuelRate : 0`、`eng = m.engOn && !m.hostStop` —— 油温不再被加热、活塞停摆；
+    复位（车钟回 STOP）后自动恢复，**不影响 `engine-switch` 手动开关**；
+  · 缸套冷却水（`CoolingWaterSolver.solve()` 步骤 0a′）：同样把 `m.hostStop` 置位，并在 0a 里**优先判它**
+    （`if (m.hostStop) m.engineOn = false`），故障复位后按「开关 + PS 联锁」自动重新起动。
 - **缸套冷却水进口低压自动停车（由冷却水 MIMIC 的 PS 压力开关触发）**：
   `CoolingWaterSolver.solve()` 第 5 步 —— 水流开关 `m.psUp === false`（PS 断开）持续 **`PS_TRIP_DELAY = 10 s`**
   → `m.tripped = true`、`m.engineOn = false`（MIMIC 柴油机停车），并回调 `sys.coolingHostTrip(true)`；
@@ -1520,6 +1716,14 @@ AC 20 是 AC 600 的换代机型，界面同源：`Ac20ConsolePanel extends Ac60
   · **Slow Down 页报警项状态键用 `sld:<key>`**（曾误写成 `shd:` 与停车页共用状态，会串色）；
     车钟拉到 40 rpm 以下、`slowDown` 落下的那一帧，`_pollAlarms()` 会**清掉全部 `sld:*` 状态**，
     因此 `SLOWDOWN ACTIVE` / `MAIN L.O. INLET TEMP HIGH` / `EICU A/B SLOWDOWN` 等行**同时还原**（无需再按 ACK）。
+- **故障（`project/sys_ljdq8-1.js` 的 `FAULT_CONFIGS`，工具栏「故障设置」里显示「1. 滑油滤器脏堵 (主机滑油系统)」）**：
+  `lo-filter-clog` —— `check/trigger/repair` 调 `AC600Solver.setLoFilterClog(on)`。
+  · 置 true 后 `solve()` 计时 **10 s**（`_loFltT`）→ `safetyAction('SHD','ME-LO-FLT')`：燃油切断、主机停车、
+    报警栏 `MAIN L.O. LOW-LOW PRESS, SHUTDN` + `START FAIL/BLOCK, ACTIVE`，Shut Down 页亮
+    `MAIN L.O. LOW-LOW PRESS`（`loLowLowShd = true`）；
+  · 同时 **127 号阀得电**（见上条），**停车故障未复位前一直保持**；车钟拉回 STOP 复位 → 127 失电，
+    但故障仍在 ⇒ `_loFltT` 清零后**再等 10 s 又会停车**；修复故障则计时清零。
+  · `reset()` / `startSystem()` 会清 `loFilterClog`。
 - **故障设置已清空**：`project/sys_ljdq9-1.js` 的 `FAULT_CONFIGS = {}`（原 5 项已删除），
   工具栏「故障设置」界面不再有可勾选故障；所有故障改由装置本身触发。
 - **主滑油低低压自动停车（由压力继电器触发，替代原 `lo-pr-sw` 故障）**：
@@ -1545,6 +1749,140 @@ AC 20 是 AC 600 的换代机型，界面同源：`Ac20ConsolePanel extends Ac60
   SLD → 自动减速 `<TAG>, SLDN`；`ME-LO-PR-SW` 会置 `loLowLowShd`，AC600 的 Shut Down 页因此多亮一行
   `MAIN L.O. LOW-LOW PRESS`（值 `SHUTDN`），主页红色原因行显示 `Safety Shut Down`，EICU 组不亮；
   越控 Cancel SHD 时清 `loLowLowShd`。延时内触点断开 → K-Chief 撤销计时、报警转 RTN，不会停车。
+
+## 工作流：6. 驾驶台操纵气路分析（`bridge-air`，4 步，第 4 页 + 第 1/2 页副车钟）
+
+| 步 | 内容 / `check()` 判据 |
+|---|---|
+| 1 | 80 号阀转**驾控**、驾驶台车钟放停车 · `V80===false && controlPos==='BRIDGE' && 84 得电 && 86/88/90 失电 && _pumpOut<0.5` |
+| 2 | 驾控台按 **Standby**（请求）→ 集控台按 **Standby**（回令）· `engineMode==='STANDBY' && !modeReq` |
+| 3 | 车钟推 **NAV FULL**，看 84/86/90 时序 · `running && rpm>40 && 86 得电 && 84/90 失电 && _camDir===1` |
+| 4 | 车钟拉到 **EMCY ASTERN**，看停油→换向→反向起动 · `leverRpm.BRIDGE<-50 && rpm<-20 && running && 88 得电 && !86 && _camDir===-1` |
+
+实测时序（第 3 步，驾控 80 号阀 + 车钟 STOP→NAV FULL）：
+`84:1 86:1 90:1`（起动空气带转、断油）→ rpm 升到 ~25 后 `84:0 86:1 90:0`（发火，30 % 保持 6 s）→ rpm 一路升到 68；
+第 4 步拉到 EMCY ASTERN 后：`84:1 88:1 90:1`（先断油、倒车换向、起动空气）→ 转速到 −25 后 `84:0 88:1 90:0` → −55 稳定倒车。
+（四个电磁阀的自动时序由 `AC600Solver._stepRemoteSeq()` 驱动，气动页 `_syncRemoteSolenoids()` 每帧写入阀位。）
+
+## 工作流：5. 机旁应急操纵气路分析（`local-emergency-air`，6 步，第 4 页）
+
+| 步 | 内容 / `check()` 判据 |
+|---|---|
+| 1 | **100 号阀转回机旁**（点 `slow-ctrl-valve`）→ `isLocal100() && controlPos==='LOCAL' && v100UpOut && v102Out && v128Out` |
+| 2 | **油门改机旁**：`setLockHandleA(false)` + `setBlockingArm('EMERGENCY')` + `setImpactAngle(-135)` · `isFuelLocal() && fuelLinkSource()==='HANDBWHEEL'` |
+| 3 | 105 推**倒车** → `v30Out`（30 上端经 105、出 11）→ 凸轮倒车 · `V105===true && v30Out && _fpPos>0.85` |
+| 4 | 105 推**正车** → `v29Out` → 凸轮回正车 · `V105===false && v29Out && _fpPos<0.15` |
+| 5 | **按住 101**（真实 `fire('mousedown')`）→ 停油气路（128 有气、`_pumpOut=0`）+ 起动气路带转 · `startHeld && v101Out && v128Out && _pumpOut<0.5 && |rpm|>5` |
+| 6 | 转速 > 25 后**松开 101**、调油手轮转 50 % → 稳定运行 · `!startHeld && fuel>=45 && |rpm|>20 && running` |
+
+### 本轮修掉的三个 bug（都与该流程相关）
+
+1. **29 / 30 号阀「上端有气、出口没气」**：`case 'v29TopIn'/'v30TopIn'` 原来硬写成 `return false`（注释"尚未接管路"），
+   但图上它们的上端经 `pipe29to105B` / `pipe30to105A` 接 **105 换向选择阀**。现改为
+   `v29TopIn = _airTest('v105OutB')`（正车选择）、`v30TopIn = _airTest('v105OutA')`（倒车选择）——
+   机旁 105 打正车/倒车时，29/30 的上端才真正参与「或」逻辑。
+2. **101 起动阀松手不起机**：`releaseStartValve101()` 里 `return false;` 之后是一整段**死代码**（还引用了未定义的 `m`）。
+   现改为：按住只复位 102 / 置 `startHeld`（101 上位 ⇒ 103 有气 ⇒ 128 卸油 ⇒ **断油**，只由起动空气带转）；
+   **松手**才给油起动（手轮 0 % 时给 40 % 起动油量，`|rpm|≥20` 时直接把 `_fuelCtrlOn` 置真接管），
+   并且**只有当转速 < 5 才调 `startEngine()`**（已在转就不要再"起动"，否则转速会被拉到 12 rpm）。
+3. **机旁不能起动（startPermit）**：原来 `startPermit = (controlPos==='BRIDGE') || (ecRev!=='STOP') || _adWorking`，
+   机旁操纵时集控室换向车钟在停车位 ⇒ 永远拒绝起动。现增加
+   `(controlPos==='LOCAL' && localMan.dir!=='STOP')`。
+
+## 工作流：4. 运行中换向操作（`running-reverse`，7 步，第 4 页）
+
+| 步 | 内容 / `check()` 判据 |
+|---|---|
+| 1 | 80 号阀→集控、车钟→正车、手柄推**起动位**，转速升到 25 转以上 · `zone==='START' && ecRev==='AHEAD' && |rpm|>=25` |
+| 2 | 手柄推**调速区最大**，转速 > 40 · `zone==='RUN' && |rpm|>40` |
+| 3 | 车钟拉到**倒车**（手柄仍在调速区）—— **64 在下位、车钟入口无气 ⇒ 不换向** · `ecRev==='ASTERN' && !v64.up && _fpPos<0.15 && !v64Out` |
+| 4 | 手柄拉到**调速区最低**（≈21 rpm）· `zone==='RUN' && |rpm|<30` |
+| 5 | 手柄拉到**停车位** → 转速降到 10 以下 → **倒车换向**、阀 56 左位 · `zone==='STOP' && _fpPos>0.85 && v56Out` |
+| 6 | 手柄推**起动位** → **反向起动** · `zone==='START' && rpm<-5` |
+| 7 | 转速过发火转速后推**调速区** → 倒车闭环稳定 · `zone==='RUN' && rpm<-20 && rpmCmd<-20` |
+
+配套的模型 / 组件改动（**正倒车方向链路**，缺一不可）：
+· 气动页新增 `_ecrReverseDir()`：**只有车钟入口（69 号阀后）有气**时才认换向车钟（否则恒返回 +1）；
+  `_applyEcrFromHandle()` 用它给车令加符号（倒车 ⇒ 负转速），`tick()` 每帧写 `M.reverseSel`；
+· `AC600Solver._startDirection()`：车令有符号按车令，**车令为 0（手柄在起动位）时按换向车钟** ⇒ 起动转向；
+  `startEngine()` / `_autoStart()` / `_cylTurn` 的带转方向全部改用它；
+· 「起动」位自持转速取 `_startDir * SELF_SUSTAIN_RPM`（倒车起动维持 −25）；
+· ⚠ **泄油阀有气时不算发火**：`_stepGovernor()` 的起动位分支加 `hasFuel`（`fuelInject > 0.01`）判据 ——
+  否则「起动位 64 在上位、泄油阀有气」时会被判成点火，`startAirOff` 把起动空气撤掉，转速在 17~25 之间来回抖；
+  现在起动位由起动空气稳定带到 **35 rpm**，推入调速区才开始喷油发火；
+· 自持回落阈值由 `25−3` 放宽到 **`25−8`**，避免「起动」位在 25 rpm 附近反复重新带转。
+
+## 工作流：3. 集控室正车起动气路分析（`ecr-start-air`，11 步，第 4 页）
+
+| 步 | 类型 | 内容 |
+|---|---|---|
+| 1 | find | 起动指令输出阀 **33**（`v33`） |
+| 2 | find | 起动控制阀 **27**（`start-ctrl-valve`） |
+| 3 | find | 慢转控制电磁阀 **28**（`slow-solenoid`） |
+| 4 | check | ① 手柄推到**起动位**（先把换向车钟打正车，`setEctel(-45)`）；② 看 27 换向；③ 主起动阀 `main-valve`；④ 辅起动阀 `slow-valve` |
+| 5 | check | ① 手柄拉回停车；② 慢转开关打「慢转」；③ 看 28 得电。`check()`: `getEctelZone()==='STOP' && getSlowKnob()==='SLOW' && (abc2.shift || _slowT>0 || _slowDone)` —— ⚠ **不能依赖 act 里设的标记**（演练模式不执行 act） |
+| 6 | check | 再次推到起动位，看 27 + 主 / 辅起动阀（慢转气路） |
+| 7 | quiz | **慢转起动气路和正常起动气路的区别**（28 得电只开辅起动阀小流量；正常起动 27 换向同时开主 + 辅起动阀） |
+| 8 | find | 空气分配器控制阀 **26**（`v26`） |
+| 9 | check | 手柄转到**调速区**（`setEctel(-25)`）→ 泄油阀失气、高压油泵开始喷油（`_pumpOut > 0`） |
+| 10 | find | 油气并进控制阀 **32**（`v32`，33 号阀泄放回路上的单向节流阀） |
+| 11 | quiz | 阀 32 的作用与原理：正向自由通过、泄放节流，使起动指令延时约 3 s（油气并进） |
+
+配套新增（`components/Ac20PneumaticSystem.js`）：
+· 识别用部件 `v33` `v26` `v32` `fuel-pump`（高压油泵整块）；
+· 程序化手柄接口 **`setEctel(deg)`**（≤ −50 停车位 / −50…−40 起动位 / > −40 调速区，按区吸附并执行动作，
+  起动位还会调 `startEngine`）与 **`getEctelZone()`**（返回 `'STOP'|'START'|'RUN'`）；
+· ⚠ **起动许可**：换向车钟必须在正车（`_ecRevPos !== 'STOP'`），否则 `startPermit = false`、`startEngine` 被拒，
+  所以第 4 步的 `act` 先 `_setEcRev(sys,'AHEAD')` 并等凸轮回正车。
+
+## 工作流：2. 集控室正车换向气路分析（`ecr-reverse-air`，5 步，第 4 页）
+
+| 步 | 类型 | 内容 |
+|---|---|---|
+| 1 | check | ① 车钟放停车（并把 80 号阀切到集控、等主机停车）：`op` 指向 `ec-rev`；② 识别**正车控制阀 10**（`v10`）。`check()`: **必须真的点过 v10**（`sys.lastClickedId==='ac600-pneumatic' && lastClickedPartId.endsWith('/v10')`）` && getEcRev()==='STOP' && _fpPos<0.15` —— 否则演练模式下该步会被直接跳过 |
+| 2 | find | 识别**倒车控制阀 11**（`v11`） |
+| 3 | check | ① 车钟扳到**倒车**（`act` 里 `_setEcRev(sys,'ASTERN')`，等 `v11Out` 有气）；② 指向 `v11`；③ 指向**燃油凸轮**（`fuel-cam`），等 `_fpPos>0.9`。`check()`: `getEcRev()==='ASTERN' && _fpPos>0.85` |
+| 4 | find | 识别空气分配器倒车状态指示阀 **56**（`v56`） |
+| 5 | quiz | 换向完成时**双座止回阀 50**（或门）的状态：一路有气 → 钢球压向另一侧座面 → 输出有气（换向到位确认） |
+
+新建的识别用部件（`_bindInteraction()`）：`v10` / `v11`（竖置绘制，热区按旋转后包围盒）、`fuel-cam`（燃油泵换向凸轮整块）。
+辅助函数 `_setEcRev(sys, pos)`：按 `getEcRev()` 与目标档位逐档 `stepEcRev(±1)`。
+燃油凸轮状态用 `comp._fpPos`：**0 = 正车、1 = 倒车**（`fpR` 正车进气 → 0，`fpL` 倒车进气 → 1，且需 `_revLockOk()` 即 |rpm|<10）。
+
+## 第 5 页：气动操纵系统原图（`components/PneumaticScan.js`，id `ac-pneumatic-scan`，**1512 × 860**）
+
+- 纯**图片组件**，尺寸 **1512 × 860**（原与 `Ac20PneumaticSystem` 同为 1600 × 910，后按"高 −50、宽等比"改为 1512 × 860，
+  比例与页面一致）；图片按 **contain 居中**铺放（不拉伸变形，实测铺成 1449 × 860、左右各留 31 px）；
+- 图片文件：**`images/ac20-pneumatic-full.png`**（用同名文件覆盖即可换图，无需改代码）；
+  · 原扫描件备份在 **`images/ac20-pneumatic-full.scan-orig.png`**（2560 × 1553，未处理）；
+  · 已做处理（最终 **2323 × 1366**）：
+    ① **逆时针修斜 0.5°**（两次 0.25° 累加，`RotateTransform(-0.5)`，画布 2578 × 1580；投影法复测残差 −0.05°）；
+    ② **裁掉四周白边**（阈值 215 + 每行/列黑像素计数 ≥6 去噪；内容框 139,144,2371,1396 → 裁剪 141,146,2367,1392）；
+    ③ **高度压到 1366 px**（原 1416 − 50），宽度等比 ⇒ 2323；
+    ④ **压缩：转 4bpp 索引灰度 PNG（16 级灰度）** —— 原图本来就是纯灰度（抽样 0 个彩色像素），
+      量化最大误差仅 8/255，肉眼无差；体积 **1.10 MB → 199 KB（−82 %）**。
+      做法：`PixelFormat.Format4bppIndexed` + 调色板 16 级灰 + LockBits 手工打包半字节
+      （⚠ GDI+ 不能对索引位图调 `Graphics.FromImage`，必须 LockBits 写像素行）；
+    ⚠ 修斜角度必须先用**投影法（行投影峰值搜索）**实测：原图最佳斜角仅 **0.25°**，
+    之前凭感觉按"逆时针 3°"转会把左边框明显转歪（实测变成 −3.7°），不要再给这种大角度；
+  · 组件里**不画任何说明文字**（原先的左上标题条、右下"滚轮缩放…"提示已删除），画面只留原图；
+- **滚轮缩放**：以指针为锚点，范围 **0.6 ~ 4.0**、每格 ×1.09；`setZoom(z)` / `getZoom()` / `resetZoom()`；
+- **拖动平移**：整块可拖动（底板热区），**双击空白处复位 100 %**（保持组件中心不动）；
+- ⚠ **`this.cache = false`**：图片是异步加载的，若用 `cache='fixed'`，系统在建组件时就把
+  `_staticGroup` 缓存成空白位图（图片永远不显示）且放大发糊 —— 该组件必须不缓存。
+
+## 工作流：1. 集控室停车气路分析（`ecr-stop-air`，8 步，全部在第 4 页气动操纵系统）
+
+| 步 | 类型 | 内容 |
+|---|---|---|
+| 1 | find | 识别盘车机连锁阀 **115**（`subTarget:'v115'`） |
+| 2 | quiz | 盘车机连锁阀的作用：盘车机合上时切断控制气路 ⇒ 不能起动 |
+| 3 | find | 识别集控室起动阀 **63**（`v63`） |
+| 4 | find | 识别集控室停车阀 **64**（`v64`） |
+| 5 | quiz | 手柄在停车位 / 起动位时 63、64 的阀位：**停车位 63 下位 + 64 上位；起动位 63 上位 + 64 仍上位** |
+| 6 | find | 识别正常停车阀 **25**（`v25`） |
+| 7 | find | 识别安保停车电磁阀 **127**（`v127`） |
+| 8 | quiz | 停油原理：64 上位或 84/127 得电 → 85→38→23→128 → 泵顶泄油阀卸油 ⇒ 实际喷油量 0 |
 
 ## 上一项目（保留）：风油切断装置的功能实验（`project/sys_ljdq9-3-2.js`）
 

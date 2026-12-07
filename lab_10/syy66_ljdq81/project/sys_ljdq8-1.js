@@ -57,6 +57,7 @@ import { Ac20LocalPanel } from '../components/Ac20LocalPanel.js';
 import { Ac600PneumaticSystem } from '../components/Ac600PneumaticSystem.js';
 // AC 20（MC 主机）气动操纵系统（简化版：只保留主起动阀 / 慢转起动阀等必要器件）
 import { Ac20PneumaticSystem } from '../components/Ac20PneumaticSystem.js';
+import { PneumaticScan } from '../components/PneumaticScan.js';
 import { Ac600Mimic } from '../components/Ac600Mimic.js';
 
 import { Multimeter } from '../components/Multimeter.js';
@@ -190,9 +191,15 @@ async function _startEngineRig(sys) {
         if (typeof p.setTwoWay === 'function') p.setTwoWay('mv2a', false);    // 空气分配器：回工作位
         if (typeof p.setThreeWay === 'function') p.setThreeWay('b', false);   // 控制气源阀：回下位（导通）
         if (typeof p.setBlock === 'function') p.setBlock(false);              // 主起动阀：回工作位
+        // 100 号阀 → 遥控（下位）、80 号阀 → 驾控（下位）⇒ 操纵地点＝驾驶台
+        if (typeof p.setSelector === 'function') {
+            p.setSelector('V5B', false);
+            p.setSelector('V80', false);
+        }
         if (typeof p._syncStartBlock === 'function') p._syncStartBlock();
     }
     // ② 遥控侧：控制权驾驶台 + 三处车钟全速 + 主机稳定全速运行
+    if (M && typeof M.setLocalChangeover === 'function') M.setLocalChangeover('NORMAL');   // 机旁应急操纵台复位
     if (M && typeof M.startSystem === 'function') M.startSystem();
     // ③ 高温淡水（缸套冷却水）系统恢复默认自动运行工况
     if (sys.coolingSolver && typeof sys.coolingSolver.reset === 'function') sys.coolingSolver.reset();
@@ -241,7 +248,16 @@ async function _resetRig(sys) {
  * ⚠ `name` 不带序号前缀（界面会自动编号）
  */
 export const FAULT_CONFIGS = {
-
+    /** 滑油滤器脏堵：10 s 后滑油低压自动停车（127 号阀得电，停车故障复位后失电） */
+    'lo-filter-clog': {
+        id: 'lo-filter-clog',
+        name: '滑油滤器脏堵',
+        system: '主机滑油系统',
+        alarm: 'SHUTDN',
+        check() { const M = _ac600(window.sys); return !!(M && M.loFilterClog); },
+        trigger() { const M = _ac600(window.sys); if (M && M.setLoFilterClog) M.setLoFilterClog(true); },
+        repair() { const M = _ac600(window.sys); if (M && M.setLoFilterClog) M.setLoFilterClog(false); },
+    },
 };
 
 /** 确保「值班呼叫 Watch calling」对话框已打开（关闭时先点顶部「ECR watch」打开） */
@@ -797,6 +813,20 @@ async function _clickAwait(sys, compId, partId, cond, timeout = 6000) {
 const _ecr = (sys) => _comp(sys, 'ac600-ecr');
 const _pneu = (sys) => _comp(sys, 'ac600-pneumatic');
 
+/** 集控室换向车钟逐档打到指定档位（'ASTERN' | 'STOP' | 'AHEAD'），等价于点击手柄左/右半区 */
+function _setEcRev(sys, pos) {
+    const c = _pneu(sys);
+    if (!c) return null;
+    const ORDER = ['ASTERN', 'STOP', 'AHEAD'];
+    const ti = ORDER.indexOf(pos);
+    let guard = 0;
+    while (c.getEcRev() !== pos && guard++ < 4) {
+        const i = ORDER.indexOf(c.getEcRev());
+        c.stepEcRev(ti > i ? 1 : -1);
+    }
+    return c.getEcRev();
+}
+
 /**
  * 等主机按降速程序停到 0（车钟已拉回 STOP）。
  * 68 → 57 rpm 走 Load Down 程序（2 min），57 → 0 走减速度限制（3 rpm/s），共约 2.5 min。
@@ -918,6 +948,946 @@ function _resetOverspeedDemo(sys) {
 }
 
 export const PROJECT_WORKFLOWS = {
+    // ═══════════════════════════════════════════════════════
+    //  1. 集控室停车气路分析（第 4 页：气动操纵系统）
+    // ═══════════════════════════════════════════════════════
+    'ecr-stop-air': {
+        id: 'ecr-stop-air', name: '1. 集控室停车气路分析',
+        steps: [
+            {
+                msg: '第 1 步：识别盘车机连锁阀 115。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v115',
+            },
+            {
+                msg: '第 2 步：测试题——盘车机连锁阀的作用。',
+                mode: 'quiz',
+                quizConfig: {
+                    question: '盘车机连锁阀（115）的作用是什么？',
+                    options: [
+                        '盘车机合上盘车时切断控制气路，使主机无法起动，防止带着盘车机起车',
+                        '盘车时向主机提供起动空气，帮助盘车机带转主机',
+                        '只在驾驶台操纵时起作用，集控室操纵时不起作用',
+                        '盘车机脱开后自动把主机加速到慢转转速',
+                    ],
+                    answer: 0,
+                    analysis: '盘车机合上时，机械顶杆把 115 阀推到另一阀位，切断通往起动控制气路的控制空气，起动空气送不到气缸；盘车机脱开后阀复位、控制气恢复，才允许起动主机。',
+                },
+            },
+            {
+                msg: '第 3 步：识别集控室起动阀 63。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v63',
+            },
+            {
+                msg: '第 4 步：识别集控室停车阀 64。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v64',
+            },
+            {
+                msg: '第 5 步：测试题——手柄在停车位和起动位时 63、64 的状态。',
+                mode: 'quiz',
+                quizConfig: {
+                    question: '集控室操纵手柄在「停车」位与「起动」位时，63（起动阀）和 64（停车阀）的阀位是？',
+                    options: [
+                        '停车位：63 在下位、64 在上位；起动位：63 在上位、64 仍在上位（继续断油）',
+                        '停车位：63 在上位、64 在下位；起动位：63 在上位、64 在下位',
+                        '停车位和起动位两只阀都在下位，只有调速区才动作',
+                        '停车位：63、64 都在上位；起动位：63 下位、64 上位',
+                    ],
+                    answer: 0,
+                    analysis: '停车区与起动区（手柄角度 ≤ −40°）64 都在上位，停车信号经 85→38→23→128 送到泵顶泄油阀断油；63 只在起动区（−50°…−40°）上位，把控制气送到 91 号或门阀去开主起动阀。手柄进入调速区后两阀都回下位。',
+                },
+            },
+            {
+                msg: '第 6 步：识别正常停车阀 25。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v25',
+            },
+            {
+                msg: '第 7 步：识别安保停车电磁阀 127。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v127',
+            },
+            {
+                msg: '第 8 步：该气动操纵系统停油的原理。',
+                mode: 'quiz',
+                quizConfig: {
+                    question: '该气动操纵系统是怎样实现停油（断油）的？',
+                    options: [
+                        '停车信号（64 在上位或 84／127 得电）经 85→38→23 送到 128 或门阀，泵顶泄油阀控制口有气，把高压油泵的供油旁通卸掉，实际喷油量为 0',
+                        '直接把燃油供给泵停掉，使燃油压力降到 0',
+                        '关闭高压油泵前的进油阀，让油泵吸不到油',
+                        '把调速器给定置 0，让油泵齿条回到 0 位',
+                    ],
+                    answer: 0,
+                    analysis: '停油是「气动卸油」而不是停泵或关阀：128 输出有气时，高压油泵顶部的泄油阀把柱塞腔与回油接通，泵的供油被旁通；所以油门刻度不为 0，实际喷油量也是 0。停车故障复位（64 回下位、127 失电）后泄油阀失气，才恢复按刻度喷油。',
+                },
+            },
+        ],
+    },
+
+    // ═══════════════════════════════════════════════════════
+    //  2. 集控室正车换向气路分析（第 4 页：气动操纵系统）
+    // ═══════════════════════════════════════════════════════
+    'ecr-reverse-air': {
+        id: 'ecr-reverse-air', name: '2. 集控室正车换向气路分析',
+        steps: [
+            {
+                msg: '第 1 步：车钟在停车、凸轮轴在正车，识别正车控制阀 10。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'ec-rev', msg: '车钟手柄放在停车位',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            if (c.setSelector) c.setSelector('V80', true);      // 80 号阀 → 集控室操纵
+                            _setEcRev(sys, 'STOP');
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) < 8, 30000, 200);
+                            // 凸轮若还在倒车，先扳到正车让它回正，再回停车
+                            if (c._fpPos > 0.5) {
+                                _setEcRev(sys, 'AHEAD');
+                                await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._fpPos < 0.1; }, 12000, 100);
+                                _setEcRev(sys, 'STOP');
+                            }
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v10', msg: '正车控制阀 10',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    if (!c) return false;
+                    // 演练 / 评估模式：必须**真的点过「10 号阀」**才算识别完成
+                    //   （BaseComponent 每次点击部件都会写 sys.lastClickedId / lastClickedPartId = "组件id/部件id"）
+                    const clicked10 = (sys.lastClickedId === 'ac600-pneumatic')
+                        && String(sys.lastClickedPartId || '').endsWith('/v10');
+                    return clicked10 && c.getEcRev() === 'STOP' && Number(c._fpPos) < 0.15;
+                },
+            },
+            {
+                msg: '第 2 步：识别倒车控制阀 11。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v11',
+            },
+            {
+                msg: '第 3 步：车钟转到倒车位，观察阀 11 动作与燃油凸轮换向。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ec-rev', msg: '车钟手柄扳到倒车位',
+                        async act() {
+                            const sys = _sysOf(this);
+                            _setEcRev(sys, 'ASTERN');
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._airTest('v11Out'); }, 8000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v11', msg: '倒车控制阀 11 换向动作',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-cam', msg: '燃油凸轮由正车换到倒车',
+                        async act() {
+                            const sys = _sysOf(this);
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._fpPos > 0.9; }, 10000, 100);
+                        },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    return !!c && c.getEcRev() === 'ASTERN' && Number(c._fpPos) > 0.85;
+                },
+            },
+            {
+                msg: '第 4 步：识别空气分配器倒车状态指示阀 56。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v56',
+            },
+            {
+                msg: '第 5 步：测试题——换向完成时双座止回阀 50 的状态。',
+                mode: 'quiz',
+                quizConfig: {
+                    question: '换向完成时，双座止回阀（或门）50 的状态是？',
+                    options: [
+                        '只有空气分配器凸轮位置与车令相同，50 输出有气 —— 作为「凸轮已换向到位」的确认信号',
+                        '正车、倒车两路同时有气，50 输出无气',
+                        '两路都没有气，50 的输出经泄放口排空',
+                        '阀门振动，50 的输出压力脉动',
+                    ],
+                    answer: 0,
+                    analysis: '或门阀（双座止回阀）是「谁有气就输出谁」的逻辑：某一侧进气时，气压把钢球压向另一侧座面，既保证出口有气、又封住另一路。换向到位后只有当前转向的指示阀（55 或 56）有气，50 稳定输出，这个输出就是换向完成的确认信号；换向过程中两路都无气时钢球居中、输出也无气。',
+                },
+            },
+        ],
+    },
+
+    // ═══════════════════════════════════════════════════════
+    //  3. 集控室正车起动气路分析（第 4 页：气动操纵系统）
+    //    起动许可：集控室换向车钟必须在正车（否则起动空气送不到气缸）
+    // ═══════════════════════════════════════════════════════
+    'ecr-start-air': {
+        id: 'ecr-start-air', name: '3. 集控室正车起动气路分析',
+        steps: [
+            {
+                msg: '第 1 步：识别起动指令输出阀 33。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v33',
+            },
+            {
+                msg: '第 2 步：识别起动控制阀 27。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'start-ctrl-valve',
+            },
+            {
+                msg: '第 3 步：识别慢转控制电磁阀 28。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'slow-solenoid',
+            },
+            {
+                msg: '第 4 步：集控室车钟推到正车，手柄推到起动位，看阀 27 与主、辅起动阀动作。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄从停车推到起动位',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            _setEcRev(sys, 'AHEAD');                 // 换向车钟在正车（起动许可）
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._fpPos < 0.1; }, 12000, 100);
+                            c.setEctel(-45);                          // 推到起动位
+                            await _waitFor(sys, s => {
+                                const m = _ac600(s);
+                                return !!m && (m.starting || m._cylTurn || Math.abs(m.rpm) > 1);
+                            }, 8000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'start-ctrl-valve', msg: '27 号阀换向、控制气进入执行气缸',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'main-valve', msg: '主起动阀活塞动作、通道打开',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'slow-valve', msg: '辅起动阀（慢转起动阀）动作',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'START'
+                        && (m.starting || m._cylTurn || m.running || Math.abs(m.rpm) > 1);
+                },
+            },
+            {
+                msg: '第 5 步：手柄拉回停车，慢转开关打慢转，看阀 28 动作。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄拉回停车位',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (c) c.setEctel(-55);
+                        },
+                    },
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'knob-slow', msg: '慢转开关打到「慢转」',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            if (c.getSlowKnob() !== 'SLOW') c.toggleSlowKnob();
+                            await _waitFor(sys, s => {
+                                const k = _pneu(s);
+                                return !!k && !!k._mv3Parts.abc2 && !!k._mv3Parts.abc2.shift;
+                            }, 4000, 100);
+                            if (c._mv3Parts.abc2 && c._mv3Parts.abc2.shift) this._s5 = true;
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'slow-solenoid', msg: '28 号慢转电磁阀得电、阀位切换',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    // ⚠ 演练 / 评估模式不会执行 op 的 act()，所以判据不能依赖 act 里设的标记，
+                    //    必须用组件真实状态：手柄在停车位 + 慢转开关在「慢转」+ 28 号阀确实动作过
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    if (!c || c.getEctelZone() !== 'STOP' || c.getSlowKnob() !== 'SLOW') return false;
+                    const abc2 = c._mv3Parts && c._mv3Parts.abc2;
+                    const acted = !!(abc2 && abc2.shift)          // 正在得电（阀位在导通气路的一侧）
+                        || !!(c._slowT > 0)                        // 已在 10 s 计时中
+                        || !!c._slowDone;                          // 10 s 慢转已完成、失电
+                    return acted;
+                },
+            },
+            {
+                msg: '第 6 步：再推到起动位，看慢转气路下阀 27 与两只起动阀的动作。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄再推到起动位',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            c.setEctel(-45);
+                            await _waitFor(sys, s => {
+                                const m = _ac600(s);
+                                return !!m && (m.starting || m._cylTurn || Math.abs(m.rpm) > 1);
+                            }, 8000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'start-ctrl-valve', msg: '27 号阀再次换向',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'main-valve', msg: '主起动阀动作',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'slow-valve', msg: '辅起动阀动作（慢转时小流量带转）',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'START'
+                        && (m.starting || m._cylTurn || m.running || Math.abs(m.rpm) > 1);
+                },
+            },
+            {
+                msg: '第 7 步：测试题——慢转起动气路和正常起动气路的区别。',
+                mode: 'quiz',
+                quizConfig: {
+                    question: '慢转起动气路与正常（正车）起动气路的主要区别是？',
+                    options: [
+                        '慢转时 28 号慢转电磁阀得电，控制气只经辅起动阀（小流量）进气，主机低速转几转；正常起动时 27 号阀换向，控制气同时开主起动阀（大流量）与辅起动阀，起动空气把主机带到发火转速',
+                        '慢转与正常起动走完全相同的阀件，只是手柄推的角度不同',
+                        '慢转时主起动阀打开、辅起动阀关闭；正常起动时两只阀都关闭',
+                        '慢转只在机旁操纵时才有，集控室操纵没有慢转气路',
+                    ],
+                    answer: 0,
+                    analysis: '慢转（盘车后检查）只要小流量：28 号慢转电磁阀得电，控制气经辅起动阀进入气缸，主机低速转几转即可。正常起动要求 27 号阀换向，控制气同时送到主起动阀与辅起动阀的执行气缸，主通道打开后大流量起动空气把主机带过发火转速。',
+                },
+            },
+            {
+                msg: '第 8 步：识别空气分配器控制阀 26。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v26',
+            },
+            {
+                msg: '第 9 步：手柄转到调速区，看停油解除、高压油泵开始喷油。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄从起动位转到调速区',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            c.setEctel(-25);
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && Number(k._pumpOut) > 0; }, 8000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-pump', msg: '泄油阀失气、高压油泵按刻度喷油',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    return !!c && c.getEctelZone() === 'RUN' && Number(c._pumpOut) > 0;
+                },
+            },
+            {
+                msg: '第 10 步：识别油气并进控制阀 32。',
+                mode: 'find', target: 'ac600-pneumatic', subTarget: 'v32',
+            },
+            {
+                msg: '第 11 步：测试题——阀 32 的作用及工作原理。',
+                mode: 'quiz',
+                quizConfig: {
+                    question: '油气并进控制阀 32（单向节流阀）的作用与工作原理是？',
+                    options: [
+                        '装在 33 号阀的泄放回路上：正向进气时经单向阀自由通过，反向泄放时节流限流，使起动指令延时约 3 s 才消失，起动空气与燃油在时间上部分重叠（油气并进），保证可靠发火',
+                        '只允许单向流动、反向完全截止，纯粹当单向阀用，与起动时序无关',
+                        '把 0.7 MPa 控制气减压到 0.3 MPa 后再送执行气缸',
+                        '超压时向大气泄放，起安全阀作用',
+                    ],
+                    answer: 0,
+                    analysis: '32 是单向节流阀：进气方向阻力很小（单向阀打开），泄放方向只能经小孔节流排出，于是 33 号阀的泄放被拉慢（约 3 s）。这样在起动空气进入气缸的同时，燃油侧也已经建立供油（油气并进），主机不会因断油而起不来。',
+                },
+            },
+        ],
+    },
+
+    // ═══════════════════════════════════════════════════════
+    //  4. 运行中换向操作（第 4 页：气动操纵系统）
+    //    集控室遥控：换向车钟给方向、调速手柄给大小；64 号阀在调速区为下位，
+    //    车钟入口无气 ⇒ 车钟先扳到倒车也不会换向，必须把手柄拉回停车/起动区才生效
+    // ═══════════════════════════════════════════════════════
+    'running-reverse': {
+        id: 'running-reverse', name: '4. 运行中换向操作',
+        steps: [
+            {
+                msg: '第 1 步：集控室遥控，车钟正车，手柄推到起动位，转速升到 25 转以上。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'switch', target: 'ac600-pneumatic', part: 'v80', msg: '80 号阀切到「集控」',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (c && c.setSelector) c.setSelector('V80', true);
+                        },
+                    },
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ec-rev', msg: '换向车钟扳到正车',
+                        async act() {
+                            const sys = _sysOf(this);
+                            _setEcRev(sys, 'AHEAD');
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._fpPos < 0.1; }, 12000, 100);
+                        },
+                    },
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '操纵手柄推到起动位',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            c.setEctel(-45);
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) >= 25, 30000, 100);
+                        },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'START' && c.getEcRev() === 'AHEAD'
+                        && Math.abs(m.rpm) >= 25;
+                },
+            },
+            {
+                msg: '第 2 步：手柄推到调速区最大转速，主机转速升到 40 转以上。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄推到调速区最大',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            c.setEctel(45);
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) > 40, 40000, 100);
+                        },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'RUN' && Math.abs(m.rpm) > 40;
+                },
+            },
+            {
+                msg: '第 3 步：车钟拉到倒车——64 在下位、车钟入口无气，不执行换向。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ec-rev', msg: '车钟扳到倒车位（手柄仍在调速区）',
+                        async act() {
+                            const sys = _sysOf(this);
+                            _setEcRev(sys, 'ASTERN');
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v64', msg: '64 号停车阀仍在下位，换向指令送不出去',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    if (!c) return false;
+                    const v64up = !!(c._mechSt && c._mechSt.v64 && c._mechSt.v64.up);
+                    return c.getEcRev() === 'ASTERN' && !v64up
+                        && Number(c._fpPos) < 0.15 && !c._airTest('v64Out');
+                },
+            },
+            {
+                msg: '第 4 步：手柄拉到最低转速，转速降到最低稳定转速附近。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄拉到调速区最低',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            c.setEctel(-39);
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) < 30, 60000, 200);
+                        },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'RUN' && Math.abs(m.rpm) < 30;
+                },
+            },
+            {
+                msg: '第 5 步：手柄拉到停车位，管路有气，实施倒车换向，阀 56 到左位。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄拉到停车位（64 转上位）',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            c.setEctel(-55);
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) < 10, 60000, 200);
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._fpPos > 0.9; }, 15000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-cam', msg: '燃油泵换向凸轮由正车换到倒车',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v56', msg: '空气分配器倒车指示阀 56 到左位',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'STOP'
+                        && Number(c._fpPos) > 0.85 && c._airTest('v56Out');
+                },
+            },
+            {
+                msg: '第 6 步：手柄推到起动位，主机先强制制动、再反向起动。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄推到起动位',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            c.setEctel(-45);
+                            await _waitFor(sys, s => { const m = _ac600(s); return !!m && m.rpm < -5; }, 30000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'main-valve', msg: '主起动阀打开，起动空气反向带转',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'START' && m.rpm < -5;
+                },
+            },
+            {
+                msg: '第 7 步：转速过发火转速后，手柄推到调速区，倒车稳定运行。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'ectel', msg: '手柄推到调速区',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            await _waitFor(sys, s => { const m = _ac600(s); return !!m && m.rpm < -25; }, 30000, 100);
+                            c.setEctel(25);
+                            await _waitFor(sys, s => { const m = _ac600(s); return !!m && m.rpm < -30; }, 40000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'gov', msg: '电子调速器按倒车车令闭环，转速稳定',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.getEctelZone() === 'RUN' && m.rpm < -20 && m.rpmCmd < -20;
+                },
+            },
+        ],
+    },
+
+    // ═══════════════════════════════════════════════════════
+    //  5. 机旁应急操纵气路分析（第 4 页：气动操纵系统）
+    //    100 → 机旁：控制权落机旁；锁定臂应急 + P 压紧 ⇒ 油门归调油手轮；
+    //    105 选通 29/30 上端（正/倒车），101 按住时 103→128 卸油断油、起动空气带转，松手给油
+    // ═══════════════════════════════════════════════════════
+    'local-emergency-air': {
+        id: 'local-emergency-air', name: '5. 机旁应急操纵气路分析',
+        steps: [
+            {
+                msg: '第 1 步：100 号阀转回机旁，看停车气路与换向气路。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'switch', target: 'ac600-pneumatic', part: 'slow-ctrl-valve', msg: '100 号阀转到「机旁」',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            if (!c.isLocal100()) _firePartClick(c, 'slow-ctrl-valve');
+                            await _waitFor(sys, s => {
+                                const k = _pneu(s); const m = _ac600(s);
+                                return !!k && !!m && k.isLocal100() && m.controlPos === 'LOCAL';
+                            }, 6000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v102', msg: '停车气路：102 上位 → 103 → 128 卸油',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && c.isLocal100() && m.controlPos === 'LOCAL'
+                        && c._airTest('v100UpOut') && c._airTest('v102Out') && c._airTest('v128Out');
+                },
+            },
+            {
+                msg: '第 2 步：A 手柄松开、锁定臂打应急、P 压紧，油门改机旁。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'switch', target: 'ac600-local', part: 'lc-a', msg: 'A 锁紧手柄松开',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (m && m.setLockHandleA) m.setLockHandleA(false);
+                        },
+                    },
+                    {
+                        type: 'switch', target: 'ac600-local', part: 'lc-arm', msg: '锁定臂打到「应急」',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (m && m.setBlockingArm) m.setBlockingArm('EMERGENCY');
+                        },
+                    },
+                    {
+                        type: 'knob', target: 'ac600-local', part: 'lc-p', msg: 'P 压紧手轮压紧（油门拉杆接手轮 B）',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (m && m.setImpactAngle) m.setImpactAngle(-135);
+                            await _waitFor(sys, s => { const k = _ac600(s); return !!k && k.fuelLinkSource && k.fuelLinkSource() === 'HANDBWHEEL'; }, 6000, 100);
+                        },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const m = _ac600(sys);
+                    return !!m && m.isFuelLocal() && m.fuelLinkSource && m.fuelLinkSource() === 'HANDBWHEEL';
+                },
+            },
+            {
+                msg: '第 3 步：机旁换向手柄推到倒车，看倒车换向（30→11→凸轮）。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'switch', target: 'ac600-pneumatic', part: 'v105', msg: '105 打到「倒车」',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            const m = _ac600(sys);
+                            if (m && m.setReversing105) m.setReversing105('ASTERN');
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._airTest('v30Out') && k._fpPos > 0.9; }, 12000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-cam', msg: '燃油泵换向凸轮换到倒车',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    return !!c && c._v5State && c._v5State.V105 === true
+                        && c._airTest('v30Out') && Number(c._fpPos) > 0.85;
+                },
+            },
+            {
+                msg: '第 4 步：换向手柄推到正车，看正车换向（29→10→凸轮）。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'switch', target: 'ac600-pneumatic', part: 'v105', msg: '105 打到「正车」',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            const m = _ac600(sys);
+                            if (m && m.setReversing105) m.setReversing105('AHEAD');
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && k._airTest('v29Out') && k._fpPos < 0.1; }, 12000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-cam', msg: '燃油泵换向凸轮回正车',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    return !!c && c._v5State && c._v5State.V105 === false
+                        && c._airTest('v29Out') && Number(c._fpPos) < 0.15;
+                },
+            },
+            {
+                msg: '第 5 步：按住 101 起动按钮，看停油气路与起动气路。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'btn', target: 'ac600-pneumatic', part: 'v101', msg: '按住 101 起动阀（不松手）',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            const node = c.getClickablePartNode && c.getClickablePartNode('v101');
+                            if (node) node.fire('mousedown', { evt: {} });
+                            else if (c.model && c.model.pressStartValve101) c.model.pressStartValve101();
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) > 5, 30000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-pump', msg: '101 上位 → 103 → 128 卸油：实际不喷油',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'main-valve', msg: '起动气路：主起动阀打开，起动空气带转',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    return !!c && !!m && !!m.localMan.startHeld && c._airTest('v101Out')
+                        && c._airTest('v128Out') && Number(c._pumpOut) < 0.5 && Math.abs(m.rpm) > 5;
+                },
+            },
+            {
+                msg: '第 6 步：转速过 25 转后松开按钮，调油手轮转到 50 %，稳定运行。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-cam', msg: '待转速升到 25 转以上',
+                        async act() {
+                            const sys = _sysOf(this);
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) > 25, 45000, 100);
+                        },
+                    },
+                    {
+                        type: 'btn', target: 'ac600-pneumatic', part: 'v101', msg: '松开 101 起动阀',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            if (!c) return;
+                            const node = c.getClickablePartNode && c.getClickablePartNode('v101');
+                            if (node) node.fire('mouseup', { evt: {} });
+                            else if (c.model && c.model.releaseStartValve101) c.model.releaseStartValve101();
+                            await _waitFor(sys, s => { const k = _pneu(s); return !!k && Number(k._pumpOut) > 1; }, 6000, 100);
+                        },
+                    },
+                    {
+                        type: 'knob', target: 'ac600-local', part: 'lc-b', msg: '调油手轮转到 50 %',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (m && m.setFuelHandwheel) m.setFuelHandwheel(50);
+                            await _waitFor(sys, s => Math.abs((_ac600(s) || {}).rpm || 0) > 20, 30000, 100);
+                        },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const m = _ac600(sys);
+                    return !!m && !m.localMan.startHeld && Number(m.localMan.fuel) >= 45
+                        && Math.abs(m.rpm) > 20 && m.running;
+                },
+            },
+        ],
+    },
+
+    // ═══════════════════════════════════════════════════════
+    //  6. 驾驶台操纵气路分析（第 4 页 + 第 1/2 页副车钟）
+    //    80 → 驾控：遥控时序由模型自动操纵 84/86/88/90；
+    //    车钟 STOP ⇒ 84 得电断油；非 STOP ⇒ 86/88 按方向得电、90 起动；
+    //    转速过发火转速 ⇒ 84/90 同时失电、按调速器油量运行
+    // ═══════════════════════════════════════════════════════
+    'bridge-air': {
+        id: 'bridge-air', name: '6. 驾驶台操纵气路分析',
+        steps: [
+            {
+                msg: '第 1 步：80 号阀转驾控，车钟在停车，看 84/86/88/90 与停油气路。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'switch', target: 'ac600-pneumatic', part: 'v80', msg: '80 号阀转到「驾控」',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const c = _pneu(sys);
+                            const m = _ac600(sys);
+                            if (!c) return;
+                            c.setSelector('V80', false);
+                            if (m && m.setLeverAt) m.setLeverAt(0, 'BRIDGE');    // 驾驶台车钟放停车位
+                            await _waitFor(sys, s => { const k = _ac600(s); return !!k && k.controlPos === 'BRIDGE'; }, 6000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v84', msg: '84 停车电磁阀得电 → 128 卸油，停油',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v86', msg: '86 正车阀失电',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v88', msg: '88 倒车阀失电',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v90', msg: '90 起动阀失电',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    if (!c || !m) return false;
+                    const S = (k) => !!(c._mv3Parts && c._mv3Parts[k] && c._mv3Parts[k].shift);
+                    return c._v5State && c._v5State.V80 === false && m.controlPos === 'BRIDGE'
+                        && S('v84') && !S('v86') && !S('v88') && !S('v90')
+                        && Number(c._pumpOut) < 0.5;
+                },
+            },
+            {
+                msg: '第 2 步：驾控台请求 Standby，集控台回令，副车钟进备车。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'btn', target: 'ac600-bridge', part: 'mode-standby', msg: '驾控台按 Standby（请求）',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (m && m.requestEngineMode) m.requestEngineMode('STANDBY', 'BRIDGE');
+                            await _sleep(400);
+                        },
+                    },
+                    {
+                        type: 'btn', target: 'ac600-ecr', part: 'mode-standby', msg: '集控台按 Standby（回令）',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (m && m.requestEngineMode) m.requestEngineMode('STANDBY', 'ECR');
+                            await _waitFor(sys, s => (_ac600(s) || {}).engineMode === 'STANDBY', 6000, 100);
+                        },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const m = _ac600(sys);
+                    return !!m && m.engineMode === 'STANDBY' && !m.modeReq;
+                },
+            },
+            {
+                msg: '第 3 步：回气动页，车钟推到 NAV FULL，看 84/86/90 的时序。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'btel', msg: '驾驶台车钟推到 NAV. FULL',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (!m || !m.setLeverAt) return;
+                            m.setLeverAt(68, 'BRIDGE');
+                            await _waitFor(sys, s => { const k = _ac600(s); return !!k && k.running && Math.abs(k.rpm) > 40; }, 60000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v86', msg: '86 正车阀保持得电（正车换向）',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v84', msg: '发火后 84 失电：恢复喷油',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v90', msg: '发火后 90 同时失电：起动空气撤除',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    if (!c || !m) return false;
+                    const S = (k) => !!(c._mv3Parts && c._mv3Parts[k] && c._mv3Parts[k].shift);
+                    return m.running && Math.abs(m.rpm) > 40 && m.leverRpm.BRIDGE > 60
+                        && S('v86') && !S('v84') && !S('v90') && m._camDir === 1;
+                },
+            },
+            {
+                msg: '第 4 步：车钟拉到 EMCY ASTERN，看停油→换向→反向起动。',
+                mode: 'check',
+                op: [
+                    {
+                        type: 'knob', target: 'ac600-pneumatic', part: 'btel', msg: '车钟直接拉到 EMCY ASTERN（应急倒车）',
+                        async act() {
+                            const sys = _sysOf(this);
+                            const m = _ac600(sys);
+                            if (!m || !m.setLeverAt) return;
+                            m.setLeverAt(-55, 'BRIDGE');
+                            await _waitFor(sys, s => { const k = _ac600(s); return !!k && k.rpm < -20; }, 60000, 100);
+                        },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'v88', msg: '88 倒车阀得电（倒车换向）',
+                        async act() { },
+                    },
+                    {
+                        type: 'observe', target: 'ac600-pneumatic', part: 'fuel-pump', msg: '先断油停车，换向到位后反向起动、恢复喷油',
+                        async act() { },
+                    },
+                ],
+                check() {
+                    const sys = _sysOf(this);
+                    const c = _pneu(sys);
+                    const m = _ac600(sys);
+                    if (!c || !m) return false;
+                    const S = (k) => !!(c._mv3Parts && c._mv3Parts[k] && c._mv3Parts[k].shift);
+                    return m.leverRpm.BRIDGE < -50 && m.rpm < -20 && m.running
+                        && S('v88') && !S('v86') && m._camDir === -1;
+                },
+            },
+        ],
+    },
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -961,42 +1931,49 @@ export const PROJECT_PAGES = [
             + '空气分配器、气缸起动阀；含转速与工作/阻塞指示',
     },
     {
-        id: 5, name: '现场总线型主机遥控系统', comps: ['ac600-mimic'],
+        id: 5, name: '气动操纵系统原图（AC 20）', comps: ['ac-pneumatic-scan'],
+        desc: 'AC 20 气动操纵系统的完整系统图（扫描原图）：VIT 控制 / VIT 伺服机构、高压燃油泵与卸油阀、'
+            + '调速器控制（电动执行器 / 调压阀）、安保断油电磁阀、机旁与集控操纵台、'
+            + '盘车机与转速传感器、正倒车换向凸轮、空气分配器、主起动阀与慢转起动阀、'
+            + '控制气源供气单元与各压力开关；支持滚轮缩放与拖动查看细节',
+    },
+    {
+        id: 6, name: '现场总线型主机遥控系统', comps: ['ac600-mimic'],
         desc: 'AC 600 系统结构 MIMIC：驾驶台 / 两翼（Bridge Unit、Order Printer、'
             + 'Bridge Wing Manoeuvring Unit）、集控室（Control Room Manoeuvring Unit、'
             + 'Start/Stop Speedset Lever、Indicating Panel Unit）、双 CAN 总线、'
             + '机舱（机旁操纵台、MEI、ESU、RAi16、DGU + Servo Unit、双测速单元、电动执行器）',
     },
     {
-        id: 6, name: '报警系统主界面', comps: ['kchief'],
+        id: 7, name: '报警系统主界面', comps: ['kchief'],
         desc: 'K-Chief 600 操作站 Home 菜单：表格视图（当前报警 / 标签一览 / 被闭锁标签…）、'
             + '工艺流程图入口、Dock 报警组计数、报警确认与测点报警参数设置',
     },
     {
-        id: 7, name: '延伸报警单元', comps: ['extunit'],
+        id: 8, name: '延伸报警单元', comps: ['extunit'],
         desc: '驾驶室 / 轮机长 / 大管轮 / 二管轮 / 三管轮 / 电机员六块值班面板：'
             + 'On Watch 值班位置、Duty 值班交接、延伸报警就地确认、轮机员呼叫',
     },
     {
-        id: 8, name: '现场总线型监视报警系统', comps: ['topo'],
+        id: 9, name: '现场总线型监视报警系统', comps: ['topo'],
         desc: 'K-Chief 600 现场总线型机舱监视与报警系统拓扑：住舱 / 驾驶台（WCU、OS、WBU）、'
             + '集控室（OS/SGW、Printer、UPS、CAN Bus 3 / Ethernet 1·2）、机舱（CAN Bus 1·2、'
             + 'dPSC 分布式处理单元 RDi-32 / RDo-16 / RAi-16 / RAo-8 / RAi-10tc / RIO-C4、LOS、MOS）',
     },
     {
-        id: 9, name: '轮机员安全系统', comps: ['deadman'],
+        id: 10, name: '轮机员安全系统', comps: ['deadman'],
         desc: '轮机员安全系统（Dead Man System）三块操作面板：集控室操作面板、机舱左入口面板、'
             + '机舱右入口面板；自复位启停旋钮、任意复位按钮清零、预警/报警时间设置，'
             + '超时触发 DEADMAN 报警并延伸至驾驶室与轮机长值班面板',
     },
     {
-        id: 10, name: '主机滑油系统', comps: ['lomimic', 'psw1'],
+        id: 11, name: '主机滑油系统', comps: ['lomimic', 'psw1'],
         desc: '主机滑油系统流程图：柴油机 → 滑油循环柜 → 两台并联滑油泵（截止阀/泵/单向阀）'
             + ' → 旁通与滑油冷却器 → 三通调节阀 → 滤器 → YT1226 压力开关与压力变送器 → 柴油机右下入口；'
             + '含温度传感器与 PID 调节器面板、两台滑油泵控制面板',
     },
     {
-        id: 11, name: '主机缸套冷却水温度控制系统', comps: ['cwmimic', 'cwpid'],
+        id: 12, name: '主机缸套冷却水温度控制系统', comps: ['cwmimic', 'cwpid'],
         desc: '主机高温冷却水（缸套淡水）系统 MIMIC：主机 → 缸套水加热器 / 造水机 / 旁通 → 高温淡水冷却器、'
             + '两台高温冷却淡水泵、三通调节阀、除气柜与膨胀水柜、TT 温度变送器与温度表；'
             + '右侧 LDCL 温度 PID 调节器面板（AUTO / MANU 切换、SV 设定、P/I/DB 与报警限参数）',
@@ -1013,28 +1990,29 @@ export const componentConfigs = [
     { Class: Ac20ConsolePanel, id: 'ac600-ecr', variant: 'ecr', x: -160, y: 30, page: 2, visible: true },
     { Class: Ac20LocalPanel, id: 'ac600-local', x: -160, y: 30, page: 3, visible: true },
     { Class: Ac20PneumaticSystem, id: 'ac600-pneumatic', x: -160, y: 5, page: 4, visible: true },
-    { Class: Ac600Mimic, id: 'ac600-mimic', x: 260, y: 30, page: 5, visible: true },
+    { Class: PneumaticScan, id: 'ac-pneumatic-scan', x: -160, y: 5, page: 5, visible: true },
+    { Class: Ac600Mimic, id: 'ac600-mimic', x: 260, y: 30, page: 6, visible: true },
 
     // ══ 船舶机舱监视报警系统 K-Chief 600（页 6~10）══
-    { Class: KChiefConsole, id: 'kchief', x: -160, y: 20, page: 6, visible: true },
-    { Class: ExtensionAlarmUnit, id: 'extunit', x: -150, y: 20, page: 7, visible: true },
-    { Class: FieldbusTopology, id: 'topo', x: -100, y: 5, page: 8, visible: true },
-    { Class: DeadmanPanel, id: 'deadman', x: -120, y: 50, page: 9, visible: true },
-    { Class: MainEngineLubeOilMimic, id: 'lomimic', x: -120, y: 10, page: 10, visible: true },
-    { Class: PressRelay, id: 'psw1', x: 220, y: 30, page: 10, visible: true, lowStart: 0, lowEnd: 0.5, diffStart: 0.02, diffEnd: 0.12, setPoint: 30, differential: 30 },
+    { Class: KChiefConsole, id: 'kchief', x: -160, y: 20, page: 7, visible: true },
+    { Class: ExtensionAlarmUnit, id: 'extunit', x: -150, y: 20, page: 8, visible: true },
+    { Class: FieldbusTopology, id: 'topo', x: -100, y: 5, page: 9, visible: true },
+    { Class: DeadmanPanel, id: 'deadman', x: -120, y: 50, page: 10, visible: true },
+    { Class: MainEngineLubeOilMimic, id: 'lomimic', x: -120, y: 10, page: 11, visible: true },
+    { Class: PressRelay, id: 'psw1', x: 220, y: 30, page: 11, visible: true, lowStart: 0, lowEnd: 0.5, diffStart: 0.02, diffEnd: 0.12, setPoint: 30, differential: 30 },
 
     // ══ 主机缸套冷却水温度控制系统（页 11）══
-    { Class: CoolingWaterMimic, id: 'cwmimic', x: -150, y: 40, page: 11, visible: true },
-    { Class: CoolingWaterPID, id: 'cwpid', x: 1280, y: 510, page: 11, visible: true },
+    { Class: CoolingWaterMimic, id: 'cwmimic', x: -150, y: 40, page: 12, visible: true },
+    { Class: CoolingWaterPID, id: 'cwpid', x: 1280, y: 510, page: 12, visible: true },
 
     // ══ 7 种标准仪表（默认隐藏，通过「选择仪表」调出）══
-    { Class: Multimeter, id: 'multimeter', x: 700, y: 200, page: 6, visible: false },
-    { Class: MF47Multimeter, id: 'mf47-panel', x: 700, y: 200, page: 6, visible: false },
-    { Class: Oscilloscope_tri, id: 'osc', x: 700, y: 200, page: 6, visible: false },
-    { Class: SignalGenerator, id: 'sg', x: 700, y: 200, page: 6, visible: false },
-    { Class: ProcessCalibrator, id: 'cali', x: 700, y: 200, page: 6, visible: false },
-    { Class: ElecMeter, id: 'elecmeter', x: 700, y: 200, page: 6, visible: false },
-    { Class: RealMegohmMeter, id: 'megohm', x: 700, y: 200, page: 6, visible: false },
+    { Class: Multimeter, id: 'multimeter', x: 700, y: 200, page: 7, visible: false },
+    { Class: MF47Multimeter, id: 'mf47-panel', x: 700, y: 200, page: 7, visible: false },
+    { Class: Oscilloscope_tri, id: 'osc', x: 700, y: 200, page: 7, visible: false },
+    { Class: SignalGenerator, id: 'sg', x: 700, y: 200, page: 7, visible: false },
+    { Class: ProcessCalibrator, id: 'cali', x: 700, y: 200, page: 7, visible: false },
+    { Class: ElecMeter, id: 'elecmeter', x: 700, y: 200, page: 7, visible: false },
+    { Class: RealMegohmMeter, id: 'megohm', x: 700, y: 200, page: 7, visible: false },
 ];
 
 // ═══════════════════════════════════════════════════════════

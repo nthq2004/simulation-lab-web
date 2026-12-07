@@ -234,6 +234,7 @@ import { Ac600LocalPanel } from './components/Ac600LocalPanel.js';
 import { Ac20LocalPanel } from './components/Ac20LocalPanel.js';
 import { Ac600PneumaticSystem } from './components/Ac600PneumaticSystem.js';
 import { Ac20PneumaticSystem } from './components/Ac20PneumaticSystem.js';
+import { PneumaticScan } from './components/PneumaticScan.js';
 import { Ac600Mimic } from './components/Ac600Mimic.js';
 import { MeEngineMimic } from './components/MeEngineMimic.js';
 // 火灾报警系统组件
@@ -426,6 +427,7 @@ export {
     WindFuelCutoffDemo, PartialLoadPanel, FanUnitPanel, OilPumpUnitPanel,
     KChiefConsole, ExtensionAlarmUnit, FieldbusTopology, DeadmanPanel, MainEngineLubeOilMimic,
     Ac600ConsolePanel, Ac600LocalPanel, Ac600PneumaticSystem, Ac20PneumaticSystem, Ac600Mimic, MeEngineMimic,
+    PneumaticScan,
     Ac20ConsolePanel, Ac20LocalPanel,
     FireAlarmController, SmokeDetector, FlameDetector, HeatDetector, ManualCallPoint, SprinklerHead, FireControlPanel,
     Lighter, HairDryer, SmokeGenerator, AddressWriter, CanAnalyzer, FireSimulator,
