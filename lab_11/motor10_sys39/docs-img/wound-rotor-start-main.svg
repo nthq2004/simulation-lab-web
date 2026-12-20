@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="800" viewBox="0 0 900 800">
+  <rect width="900" height="800" fill="#ffffff"/>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14" fill="#1a252f" stroke-linecap="round" stroke-linejoin="round">
+
+    <!-- ===== 主回路（左侧竖直） ===== -->
+    <g stroke="#333" stroke-width="2" fill="none">
+      <line x1="90" y1="30" x2="90" y2="60"/>
+      <line x1="130" y1="30" x2="130" y2="60"/>
+      <line x1="170" y1="30" x2="170" y2="60"/>
+      <!-- QS -->
+      <line x1="90" y1="60" x2="108" y2="92"/>
+      <line x1="130" y1="60" x2="148" y2="92"/>
+      <line x1="170" y1="60" x2="188" y2="92"/>
+      <line x1="90" y1="92" x2="90" y2="120"/>
+      <line x1="130" y1="92" x2="130" y2="120"/>
+      <line x1="170" y1="92" x2="170" y2="120"/>
+      <!-- KM1 主触头 -->
+      <line x1="90" y1="120" x2="104" y2="150"/>
+      <line x1="130" y1="120" x2="144" y2="150"/>
+      <line x1="170" y1="120" x2="184" y2="150"/>
+      <line x1="90" y1="150" x2="90" y2="172"/>
+      <line x1="130" y1="150" x2="130" y2="172"/>
+      <line x1="170" y1="150" x2="170" y2="172"/>
+      <!-- FR 发热元件 -->
+      <line x1="90" y1="172" x2="90" y2="236"/>
+      <line x1="130" y1="172" x2="130" y2="236"/>
+      <line x1="170" y1="172" x2="170" y2="236"/>
+    </g>
+    <g stroke="#333" stroke-width="2" fill="#fff">
+      <rect x="78" y="186" width="24" height="40"/>
+      <rect x="118" y="186" width="24" height="40"/>
+      <rect x="158" y="186" width="24" height="40"/>
+      <circle cx="90" cy="60" r="3.5" fill="#333"/>
+      <circle cx="130" cy="60" r="3.5" fill="#333"/>
+      <circle cx="170" cy="60" r="3.5" fill="#333"/>
+      <circle cx="90" cy="92" r="3.5" fill="#333"/>
+      <circle cx="130" cy="92" r="3.5" fill="#333"/>
+      <circle cx="170" cy="92" r="3.5" fill="#333"/>
+      <circle cx="90" cy="120" r="3.5" fill="#333"/>
+      <circle cx="130" cy="120" r="3.5" fill="#333"/>
+      <circle cx="170" cy="120" r="3.5" fill="#333"/>
+      <circle cx="90" cy="150" r="3.5" fill="#333"/>
+      <circle cx="130" cy="150" r="3.5" fill="#333"/>
+      <circle cx="170" cy="150" r="3.5" fill="#333"/>
+    </g>
+    <text x="60" y="34" text-anchor="middle">L1</text>
+    <text x="130" y="22" text-anchor="middle">L2</text>
+    <text x="200" y="34" text-anchor="middle">L3</text>
+    <text x="206" y="82" font-size="15" font-weight="bold">QS</text>
+    <text x="206" y="142" font-size="15" font-weight="bold">KM1</text>
+    <text x="206" y="210" font-size="15" font-weight="bold">FR</text>
+
+    <!-- 电机 -->
+    <g stroke="#333" stroke-width="2" fill="#f2f5f8">
+      <circle cx="130" cy="300" r="58"/>
+      <circle cx="130" cy="300" r="36" fill="#ffffff"/>
+    </g>
+    <text x="130" y="294" text-anchor="middle" font-size="22" font-weight="bold">M</text>
+    <text x="130" y="318" text-anchor="middle" font-size="14">3~</text>
+    <g stroke="#333" stroke-width="2" fill="none">
+      <line x1="90" y1="236" x2="90" y2="268"/>
+      <line x1="130" y1="236" x2="130" y2="264"/>
+      <line x1="170" y1="236" x2="170" y2="268"/>
+      <!-- 定子星点 -->
+      <line x1="90" y1="350" x2="90" y2="374"/>
+      <line x1="130" y1="358" x2="130" y2="374"/>
+      <line x1="170" y1="350" x2="170" y2="374"/>
+      <line x1="90" y1="374" x2="170" y2="374"/>
+    </g>
+    <text x="182" y="378" font-size="12.5" fill="#55606b">定子星点</text>
+    <text x="60" y="404" font-size="12.5" fill="#8a5a10">绕线式转子</text>
+
+    <!-- ===== 转子回路（右侧） ===== -->
+    <g stroke="#8a5a10" stroke-width="2" fill="none">
+      <line x1="188" y1="282" x2="380" y2="282"/>
+      <line x1="380" y1="282" x2="380" y2="430"/>
+      <line x1="188" y1="300" x2="480" y2="300"/>
+      <line x1="480" y1="300" x2="480" y2="430"/>
+      <line x1="188" y1="318" x2="580" y2="318"/>
+      <line x1="580" y1="318" x2="580" y2="430"/>
+    </g>
+    <text x="250" y="274" font-size="12.5" fill="#8a5a10">K 滑环</text>
+    <text x="300" y="294" font-size="12.5" fill="#8a5a10">L 滑环</text>
+    <text x="350" y="306" font-size="12.5" fill="#8a5a10">M 滑环</text>
+
+    <!-- 三列电阻 -->
+    <g stroke="#333" stroke-width="2" fill="#fdf8ec">
+      <rect x="366" y="430" width="28" height="44"/>
+      <rect x="366" y="520" width="28" height="44"/>
+      <rect x="366" y="610" width="28" height="44"/>
+      <rect x="466" y="430" width="28" height="44"/>
+      <rect x="466" y="520" width="28" height="44"/>
+      <rect x="466" y="610" width="28" height="44"/>
+      <rect x="566" y="430" width="28" height="44"/>
+      <rect x="566" y="520" width="28" height="44"/>
+      <rect x="566" y="610" width="28" height="44"/>
+    </g>
+    <g stroke="#333" stroke-width="2" fill="none">
+      <line x1="380" y1="474" x2="380" y2="520"/>
+      <line x1="380" y1="564" x2="380" y2="610"/>
+      <line x1="380" y1="654" x2="380" y2="700"/>
+      <line x1="480" y1="474" x2="480" y2="520"/>
+      <line x1="480" y1="564" x2="480" y2="610"/>
+      <line x1="480" y1="654" x2="480" y2="700"/>
+      <line x1="580" y1="474" x2="580" y2="520"/>
+      <line x1="580" y1="564" x2="580" y2="610"/>
+      <line x1="580" y1="654" x2="580" y2="700"/>
+      <line x1="380" y1="700" x2="580" y2="700"/>
+    </g>
+    <text x="402" y="458" font-size="13" fill="#7a5a00">3R</text>
+    <text x="402" y="548" font-size="13" fill="#7a5a00">2R</text>
+    <text x="402" y="638" font-size="13" fill="#7a5a00">1R</text>
+    <text x="596" y="704" font-size="12.5" fill="#55606b">星点</text>
+
+    <!-- 横向短接触头（红） -->
+    <g stroke="#e03030" stroke-width="2.4" fill="none">
+      <line x1="380" y1="414" x2="480" y2="414"/>
+      <line x1="480" y1="414" x2="580" y2="414"/>
+      <line x1="380" y1="414" x2="380" y2="430"/>
+      <line x1="480" y1="414" x2="480" y2="430"/>
+      <line x1="580" y1="414" x2="580" y2="430"/>
+    </g>
+    <g stroke="#e03030" stroke-width="2.4" fill="none">
+      <line x1="380" y1="504" x2="480" y2="504"/>
+      <line x1="480" y1="504" x2="580" y2="504"/>
+      <line x1="380" y1="504" x2="380" y2="520"/>
+      <line x1="480" y1="504" x2="480" y2="520"/>
+      <line x1="580" y1="504" x2="580" y2="520"/>
+    </g>
+    <g stroke="#e03030" stroke-width="2.4" fill="none">
+      <line x1="380" y1="594" x2="480" y2="594"/>
+      <line x1="480" y1="594" x2="580" y2="594"/>
+      <line x1="380" y1="594" x2="380" y2="610"/>
+      <line x1="480" y1="594" x2="480" y2="610"/>
+      <line x1="580" y1="594" x2="580" y2="610"/>
+    </g>
+    <text x="596" y="404" font-size="14" font-weight="bold" fill="#e03030">KM4</text>
+    <text x="596" y="494" font-size="14" font-weight="bold" fill="#e03030">KM3</text>
+    <text x="596" y="584" font-size="14" font-weight="bold" fill="#e03030">KM2</text>
+    <text x="440" y="402" text-anchor="middle" font-size="12" fill="#e03030">横向短接 → 切除 3R</text>
+    <text x="440" y="492" text-anchor="middle" font-size="12" fill="#e03030">横向短接 → 切除 2R</text>
+    <text x="440" y="582" text-anchor="middle" font-size="12" fill="#e03030">横向短接 → 切除 1R</text>
+
+    <!-- 说明 -->
+    <g font-size="13" fill="#44505c">
+      <text x="640" y="70">主回路</text>
+      <text x="640" y="94">L1/L2/L3 → QS → KM1 → FR → 定子 U1/V1/W1；</text>
+      <text x="640" y="118">定子绕组星形接法（U2/V2/W2 短接成星点）。</text>
+      <text x="640" y="160">转子回路</text>
+      <text x="640" y="184">绕线转子经滑环 K/L/M 引出，每相串三段</text>
+      <text x="640" y="208">起动电阻 3R、2R、1R，三相末端接成星点。</text>
+      <text x="640" y="232">KM4 短接 3R、KM3 短接 2R、KM2 短接 1R，</text>
+      <text x="640" y="256">逐级切除，最终转子电阻全部切除。</text>
+      <text x="640" y="298">起动瞬间转子里串入全部电阻：</text>
+      <text x="640" y="322">起动电流小、起动转矩大；</text>
+      <text x="640" y="346">随转速升高逐级切除电阻，</text>
+      <text x="640" y="370">机械特性逐级逼近自然特性。</text>
+    </g>
+  </g>
+</svg>

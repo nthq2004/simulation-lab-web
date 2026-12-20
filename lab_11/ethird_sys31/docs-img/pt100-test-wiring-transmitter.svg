@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="600" viewBox="0 0 1040 600" font-family="'Microsoft YaHei','SimHei',sans-serif">
+  <rect x="0" y="0" width="1040" height="600" fill="#ffffff"/>
+  <text x="520" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#1f2d3d">图 2  流程 2 · PT100 与温度变送器接线示意</text>
+
+  <!-- 温度变送器 -->
+  <rect x="360" y="80" width="170" height="190" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2.5"/>
+  <circle cx="445" cy="175" r="52" fill="#16a34a" stroke="#14532d" stroke-width="2"/>
+  <circle cx="445" cy="175" r="38" fill="#111827"/>
+  <text x="445" y="178" text-anchor="middle" font-size="13" fill="#4ade80">25.0℃</text>
+  <text x="445" y="58" text-anchor="middle" font-size="16" font-weight="bold" fill="#14532d">三线制温度变送器</text>
+  <!-- 端子：输出 P(红上) N(黑下) 在右上 -->
+  <circle cx="522" cy="105" r="7" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/>
+  <text x="536" y="104" font-size="13" font-weight="bold" fill="#b91c1c">P(+)</text>
+  <circle cx="522" cy="132" r="7" fill="#111827"/>
+  <text x="536" y="137" font-size="13" font-weight="bold" fill="#111827">N(-)</text>
+  <!-- 底部输入端子：左→右 R、M、L（已左右对调） -->
+  <circle cx="392" cy="262" r="7" fill="#111827"/>
+  <text x="392" y="286" text-anchor="middle" font-size="12" fill="#111827">R</text>
+  <circle cx="438" cy="262" r="7" fill="#111827"/>
+  <text x="438" y="286" text-anchor="middle" font-size="12" fill="#111827">M</text>
+  <circle cx="484" cy="262" r="7" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/>
+  <text x="484" y="286" text-anchor="middle" font-size="12" fill="#b91c1c">L</text>
+
+  <!-- 电流表 -->
+  <circle cx="640" cy="105" r="56" fill="#f8fafc" stroke="#334155" stroke-width="2.5"/>
+  <text x="640" y="100" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e293b">直流电流表</text>
+  <text x="640" y="122" text-anchor="middle" font-size="15" font-weight="bold" fill="#15803d">8.00 mA</text>
+  <circle cx="600" cy="152" r="7" fill="#111827"/>
+  <text x="594" y="176" text-anchor="middle" font-size="12" fill="#111827">N</text>
+  <circle cx="680" cy="152" r="7" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/>
+  <text x="688" y="176" text-anchor="middle" font-size="12" fill="#b91c1c">P</text>
+
+  <!-- DC24V -->
+  <rect x="800" y="70" width="180" height="130" rx="8" fill="#fef2f2" stroke="#b91c1c" stroke-width="2"/>
+  <text x="890" y="100" text-anchor="middle" font-size="16" font-weight="bold" fill="#7f1d1d">DC 24V 电源</text>
+  <text x="890" y="126" text-anchor="middle" font-size="14" fill="#2c3e50">24.0 V</text>
+  <circle cx="845" cy="182" r="7" fill="#111827"/>
+  <text x="830" y="204" text-anchor="middle" font-size="12" fill="#111827">N(-)</text>
+  <circle cx="935" cy="182" r="7" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/>
+  <text x="950" y="204" text-anchor="middle" font-size="12" fill="#b91c1c">P(+)</text>
+
+  <!-- 可变电阻 250Ω -->
+  <rect x="560" y="430" width="150" height="38" rx="5" fill="#f5f5f5" stroke="#374151" stroke-width="2.5"/>
+  <text x="635" y="456" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">250Ω</text>
+  <circle cx="560" cy="449" r="7" fill="#111827"/>
+  <circle cx="710" cy="449" r="7" fill="#111827"/>
+  <text x="635" y="496" text-anchor="middle" font-size="13" fill="#2c3e50">可变电阻（初始 250Ω）</text>
+
+  <!-- PT100 -->
+  <rect x="120" y="330" width="160" height="120" rx="10" fill="#fff4e5" stroke="#d97706" stroke-width="2.5"/>
+  <text x="200" y="360" text-anchor="middle" font-size="16" font-weight="bold" fill="#92400e">PT100</text>
+  <text x="200" y="384" text-anchor="middle" font-size="13" fill="#2c3e50">三线制</text>
+  <text x="200" y="406" text-anchor="middle" font-size="13" fill="#2c3e50">R = 100 + 0.3851t</text>
+  <!-- PT100 端子：左→右 R、T、L -->
+  <circle cx="150" cy="330" r="7" fill="#111827"/>
+  <text x="140" y="322" text-anchor="middle" font-size="12" fill="#111827">R</text>
+  <circle cx="200" cy="330" r="7" fill="#111827"/>
+  <text x="200" y="318" text-anchor="middle" font-size="12" fill="#111827">T</text>
+  <circle cx="250" cy="330" r="7" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/>
+  <text x="262" y="322" text-anchor="middle" font-size="12" fill="#b91c1c">L</text>
+
+  <!-- 接线 ①~④ 回路 -->
+  <path d="M935 182 L 820 182 L 820 230 L 696 230 L 696 152 L 680 152" fill="none" stroke="#dc2626" stroke-width="3"/>
+  <text x="760" y="222" font-size="13" font-weight="bold" fill="#b91c1c">① 24V+ → 电流表 P</text>
+  <path d="M600 152 L 580 152 L 580 118 L 529 118" fill="none" stroke="#dc2626" stroke-width="3"/>
+  <text x="548" y="108" font-size="13" font-weight="bold" fill="#b91c1c">② 电流表 N → 变送器 P</text>
+  <path d="M529 132 L 550 132 L 550 230 L 520 230 L 520 245" fill="none" stroke="#334155" stroke-width="3"/>
+  <text x="470" y="232" font-size="13" font-weight="bold" fill="#1f2937">③ N- → 250Ω</text>
+  <path d="M710 449 L 760 449 L 760 205 L 845 205 L 845 182" fill="none" stroke="#334155" stroke-width="3"/>
+  <text x="770" y="430" font-size="13" font-weight="bold" fill="#1f2937">④ 250Ω → 24V-</text>
+
+  <!-- PT100 接线 ⑤⑥⑦ -->
+  <path d="M150 330 L 150 300 L 392 300 L 392 269" fill="none" stroke="#1f2937" stroke-width="3"/>
+  <path d="M200 330 L 200 310 L 438 310 L 438 269" fill="none" stroke="#2563eb" stroke-width="3"/>
+  <path d="M250 330 L 250 290 L 484 290 L 484 269" fill="none" stroke="#dc2626" stroke-width="3"/>
+  <text x="86" y="302" font-size="13" font-weight="bold" fill="#1f2937">⑤ PT100 R → 变送器 R</text>
+  <text x="176" y="345" font-size="13" font-weight="bold" fill="#1d4ed8">⑥ T → M</text>
+  <text x="258" y="345" font-size="13" font-weight="bold" fill="#b91c1c">⑦ L → L</text>
+
+  <!-- 数据表 -->
+  <rect x="70" y="520" width="900" height="58" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="90" y="544" font-size="14" font-weight="bold" fill="#1f2d3d">读数对应：</text>
+  <text x="190" y="544" font-size="14" fill="#1f2d3d">20℃ → 107.7Ω / 7.2mA</text>
+  <text x="430" y="544" font-size="14" fill="#1f2d3d">25℃ → 109.6Ω / 8.0mA</text>
+  <text x="670" y="544" font-size="14" fill="#1f2d3d">50℃ → 119.3Ω / 12.0mA</text>
+  <text x="90" y="568" font-size="13" fill="#475569">换算：R = 100 + 0.3851t；I = 4 + 16 × (R − 100) / 38.51（mA）</text>
+</svg>

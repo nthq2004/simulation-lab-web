@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="560" viewBox="0 0 1040 560" font-family="'Microsoft YaHei','SimHei',sans-serif">
+  <rect x="0" y="0" width="1040" height="560" fill="#ffffff"/>
+  <text x="520" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#1f2d3d">图 1  PT100 的测试与接线 · 装置组成与接线关系</text>
+
+  <!-- 恒温水浴 -->
+  <rect x="55" y="370" width="230" height="135" rx="8" fill="#e8f4fb" stroke="#2c6f9e" stroke-width="2"/>
+  <text x="170" y="400" text-anchor="middle" font-size="16" font-weight="bold" fill="#1f4f73">恒温水浴（恒温槽）</text>
+  <text x="170" y="424" text-anchor="middle" font-size="13" fill="#2c3e50">温度设定旋钮 20~100℃</text>
+  <text x="170" y="446" text-anchor="middle" font-size="13" fill="#2c3e50">加热电源开关 / 槽温显示</text>
+  <text x="170" y="468" text-anchor="middle" font-size="13" fill="#2c3e50">加热盘管 · 水温 20℃ 起</text>
+
+  <!-- PT100 -->
+  <rect x="310" y="370" width="190" height="135" rx="8" fill="#fff4e5" stroke="#d97706" stroke-width="2"/>
+  <text x="405" y="398" text-anchor="middle" font-size="16" font-weight="bold" fill="#92400e">PT100 铂电阻</text>
+  <text x="405" y="422" text-anchor="middle" font-size="13" fill="#2c3e50">三线制：L（红）T、R（蓝）</text>
+  <text x="405" y="444" text-anchor="middle" font-size="13" fill="#2c3e50">R = 100 + 0.3851t（Ω）</text>
+  <text x="405" y="466" text-anchor="middle" font-size="13" fill="#2c3e50">T-R 端内短接</text>
+  <path d="M285 455 C 300 455, 300 440, 310 440" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="298" y="495" text-anchor="middle" font-size="12" fill="#92400e">探头插入耦合</text>
+
+  <!-- 数字万用表 -->
+  <rect x="545" y="370" width="190" height="135" rx="8" fill="#eef2ff" stroke="#4338ca" stroke-width="2"/>
+  <text x="640" y="398" text-anchor="middle" font-size="16" font-weight="bold" fill="#312e81">数字万用表</text>
+  <text x="640" y="422" text-anchor="middle" font-size="13" fill="#2c3e50">200Ω 电阻档</text>
+  <text x="640" y="444" text-anchor="middle" font-size="13" fill="#2c3e50">红表笔 V · 黑表笔 COM</text>
+  <text x="640" y="466" text-anchor="middle" font-size="13" fill="#2c3e50">测 PT100 阻值变化</text>
+  <line x1="500" y1="430" x2="545" y2="430" stroke="#4338ca" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="522" y="420" text-anchor="middle" font-size="12" fill="#312e81">阻值测量</text>
+
+  <!-- 温度变送器 -->
+  <rect x="760" y="170" width="215" height="150" rx="8" fill="#e8f8ec" stroke="#15803d" stroke-width="2"/>
+  <text x="867" y="198" text-anchor="middle" font-size="16" font-weight="bold" fill="#14532d">三线制温度变送器</text>
+  <text x="867" y="222" text-anchor="middle" font-size="13" fill="#2c3e50">输入：L / M / R（接 PT100）</text>
+  <text x="867" y="244" text-anchor="middle" font-size="13" fill="#2c3e50">输出：4~20mA（量程 0~100℃）</text>
+  <text x="867" y="266" text-anchor="middle" font-size="13" fill="#2c3e50">电源：DC 24V 二线制回路</text>
+  <text x="867" y="288" text-anchor="middle" font-size="13" fill="#2c3e50">LCD 显示测量温度</text>
+  <path d="M500 400 L 740 400 L 740 250 L 760 250" fill="none" stroke="#15803d" stroke-width="2.5"/>
+  <text x="625" y="391" text-anchor="middle" font-size="12" fill="#14532d">PT100 三线接入 L / M / R</text>
+
+  <!-- DC24V -->
+  <rect x="55" y="80" width="185" height="110" rx="8" fill="#fef2f2" stroke="#b91c1c" stroke-width="2"/>
+  <text x="147" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#7f1d1d">直流 24V 电源</text>
+  <text x="147" y="136" text-anchor="middle" font-size="13" fill="#2c3e50">输出 24.0V（红正黑负）</text>
+  <text x="147" y="160" text-anchor="middle" font-size="13" fill="#2c3e50">电源键控制通断</text>
+
+  <!-- 直流电流表 -->
+  <circle cx="355" cy="135" r="58" fill="#f8fafc" stroke="#334155" stroke-width="2.5"/>
+  <text x="355" y="128" text-anchor="middle" font-size="15" font-weight="bold" fill="#1e293b">直流电流表</text>
+  <text x="355" y="150" text-anchor="middle" font-size="13" fill="#2c3e50">量程 0~20mA</text>
+  <text x="355" y="170" text-anchor="middle" font-size="12" fill="#2c3e50">串联在回路中</text>
+
+  <!-- 可变电阻 -->
+  <rect x="510" y="100" width="130" height="36" rx="4" fill="#f5f5f5" stroke="#374151" stroke-width="2"/>
+  <text x="575" y="124" text-anchor="middle" font-size="14" font-weight="bold" fill="#111827">可变电阻</text>
+  <text x="575" y="160" text-anchor="middle" font-size="13" fill="#2c3e50">初始 250Ω（采样负载）</text>
+
+  <!-- 回路连线 -->
+  <path d="M240 115 L 295 115" fill="none" stroke="#dc2626" stroke-width="2.5"/>
+  <path d="M413 135 L 510 118" fill="none" stroke="#dc2626" stroke-width="2.5"/>
+  <path d="M640 118 L 720 118 L 720 190 L 760 190" fill="none" stroke="#dc2626" stroke-width="2.5"/>
+  <path d="M867 320 L 867 345 L 575 345 L 575 160" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+  <path d="M510 130 L 420 200 L 240 200 L 147 200" fill="none" stroke="#1f2937" stroke-width="2.5" stroke-dasharray="0"/>
+  <text x="250" y="70" font-size="13" fill="#991b1b">回路：DC24V+ → 电流表 → 变送器 P/N → 250Ω → DC24V-</text>
+  <text x="545" y="528" font-size="12" fill="#64748b">注：恒温水浴通过水温耦合 PT100 阻值；万用表用于测阻值；变送器把阻值转换为 4~20mA 电流。</text>
+</svg>

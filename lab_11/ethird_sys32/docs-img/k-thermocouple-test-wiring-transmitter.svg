@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="560" viewBox="0 0 1040 560" font-family="'Microsoft YaHei','SimHei',sans-serif">
+  <rect x="0" y="0" width="1040" height="560" fill="#ffffff"/>
+  <text x="520" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#1f2d3d">图 2  流程 2 接线示意 · K 型热电偶与温度变送器的连接</text>
+
+  <!-- K 型热电偶 -->
+  <rect x="50" y="330" width="215" height="150" rx="8" fill="#fff4e5" stroke="#d97706" stroke-width="2"/>
+  <text x="157" y="360" text-anchor="middle" font-size="16" font-weight="bold" fill="#92400e">K 型热电偶</text>
+  <text x="157" y="386" text-anchor="middle" font-size="13" fill="#c2410c">R 端（红，正极）</text>
+  <text x="157" y="410" text-anchor="middle" font-size="13" fill="#2c3e50">L 端（黑，负极）</text>
+  <text x="157" y="434" text-anchor="middle" font-size="13" fill="#2c3e50">插入恒温水浴</text>
+  <text x="157" y="458" text-anchor="middle" font-size="12" fill="#64748b">Δt = 槽温 − 20℃</text>
+
+  <!-- 温度变送器 -->
+  <rect x="410" y="250" width="250" height="190" rx="8" fill="#e8f8ec" stroke="#15803d" stroke-width="2"/>
+  <text x="535" y="280" text-anchor="middle" font-size="16" font-weight="bold" fill="#14532d">温度变送器（两输入端）</text>
+  <text x="535" y="306" text-anchor="middle" font-size="13" fill="#2c3e50">T+  ← 热电偶 R 端</text>
+  <text x="535" y="330" text-anchor="middle" font-size="13" fill="#2c3e50">T−  ← 热电偶 L 端</text>
+  <text x="535" y="354" text-anchor="middle" font-size="13" fill="#2c3e50">P（+）/ N（−）：4~20mA 回路</text>
+  <text x="535" y="378" text-anchor="middle" font-size="13" fill="#2c3e50">冷端补偿 · 量程 0~100℃</text>
+  <text x="535" y="402" text-anchor="middle" font-size="13" fill="#2c3e50">LCD 显示温度（℃）</text>
+  <text x="535" y="426" text-anchor="middle" font-size="12" fill="#166534">I = 4 + 16 × T / 100（mA）</text>
+
+  <!-- 接线：热电偶 → T+/T- -->
+  <path d="M265 372 L 340 372 L 340 300 L 410 300" fill="none" stroke="#dc2626" stroke-width="2.5"/>
+  <text x="337" y="292" text-anchor="middle" font-size="12" fill="#b91c1c">R → T+（红）</text>
+  <path d="M265 418 L 360 418 L 360 460 L 400 460" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+  <text x="370" y="490" text-anchor="middle" font-size="12" fill="#1f2937">L → T−（黑）</text>
+
+  <!-- 数字万用表（并联测毫伏） -->
+  <rect x="60" y="90" width="220" height="120" rx="8" fill="#eef2ff" stroke="#4338ca" stroke-width="2"/>
+  <text x="170" y="120" text-anchor="middle" font-size="16" font-weight="bold" fill="#312e81">数字万用表（直流毫伏档）</text>
+  <text x="170" y="146" text-anchor="middle" font-size="13" fill="#2c3e50">红表笔 V → R 端（正极）</text>
+  <text x="170" y="168" text-anchor="middle" font-size="13" fill="#2c3e50">黑表笔 COM → L 端（负极）</text>
+  <text x="170" y="190" text-anchor="middle" font-size="13" fill="#2c3e50">并联测热电势（mV）</text>
+  <path d="M60 150 L 24 150 L 24 350 L 50 350" fill="none" stroke="#4338ca" stroke-width="2" stroke-dasharray="7 5"/>
+
+  <!-- DC24V -->
+  <rect x="800" y="90" width="185" height="105" rx="8" fill="#fef2f2" stroke="#b91c1c" stroke-width="2"/>
+  <text x="892" y="120" text-anchor="middle" font-size="16" font-weight="bold" fill="#7f1d1d">直流 24V 电源</text>
+  <text x="892" y="146" text-anchor="middle" font-size="13" fill="#2c3e50">输出 24.0V（红正黑负）</text>
+  <text x="892" y="168" text-anchor="middle" font-size="13" fill="#2c3e50">电源键控制通断</text>
+
+  <!-- 电流表 -->
+  <circle cx="760" cy="242" r="52" fill="#f8fafc" stroke="#334155" stroke-width="2.5"/>
+  <text x="760" y="236" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e293b">直流电流表</text>
+  <text x="760" y="256" text-anchor="middle" font-size="12" fill="#2c3e50">0~20mA</text>
+  <text x="760" y="274" text-anchor="middle" font-size="12" fill="#2c3e50">串在回路中</text>
+
+  <!-- 可变电阻 -->
+  <rect x="440" y="495" width="140" height="34" rx="4" fill="#f5f5f5" stroke="#374151" stroke-width="2"/>
+  <text x="510" y="517" text-anchor="middle" font-size="14" font-weight="bold" fill="#111827">250Ω 可变电阻</text>
+
+  <!-- 回路连线 -->
+  <path d="M800 125 L 760 125 L 760 190" fill="none" stroke="#dc2626" stroke-width="2.5"/>
+  <path d="M760 294 L 760 340 L 660 340" fill="none" stroke="#dc2626" stroke-width="2.5"/>
+  <text x="715" y="322" text-anchor="middle" font-size="12" fill="#b91c1c">电流表 → P(+)</text>
+  <path d="M660 380 L 690 380 L 690 512 L 580 512" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+  <text x="690" y="546" text-anchor="middle" font-size="12" fill="#1f2937">N(−) → 250Ω → DC24V−</text>
+  <path d="M800 160 L 820 160 L 820 512 L 580 512" fill="none" stroke="#1f2937" stroke-width="2.5"/>
+
+  <!-- 文字说明 -->
+  <text x="520" y="70" text-anchor="middle" font-size="13" fill="#334155">接线顺序：DC24V+ → 电流表 → 变送器 P/N → 250Ω → DC24V−；热电偶 R/L → 变送器 T+/T−；万用表直流毫伏档并联在热电偶两端。</text>
+</svg>
